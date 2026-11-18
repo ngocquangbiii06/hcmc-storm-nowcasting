@@ -46,3 +46,9 @@ target-version = "py310"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP"]
+
+[tool.ruff.lint.per-file-ignores]
+# Colab configures the checkout path and logging before importing stormcast.
+"notebooks/colab_himawari.ipynb" = ["E402"]
+# Kaggle builds the satellite store before loading the report code.
+"notebooks/kaggle_himawari.ipynb" = ["E402"]

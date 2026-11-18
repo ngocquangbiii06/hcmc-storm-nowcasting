@@ -11,7 +11,7 @@ test:
 	pytest
 
 lint:
-	ruff check src tests
+	ruff check .
 
 segments:
 	stormcast segments
