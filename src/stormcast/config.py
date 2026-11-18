@@ -128,6 +128,8 @@ class MLConfig:
     base_channels: int = 32
     num_workers: int = 0
     output_dir: str = "runs"
+    seed: int = 0
+    max_train_batches: int | None = None  # optional nowcast smoke-run limit
 
 
 @dataclass(frozen=True)

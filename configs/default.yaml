@@ -69,6 +69,7 @@ ml:
   max_dbz: 70
   thresholds_dbz: [20, 35, 45]
   batch_size: 16
+  seed: 0
   epochs: 30
   lr: 0.001
   base_channels: 32

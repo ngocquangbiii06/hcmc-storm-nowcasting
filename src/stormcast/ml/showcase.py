@@ -2,8 +2,7 @@
 
 The run's metrics.json supplies the per-band mean and standard deviation. If
 they are absent, recompute them with band_stats on the training window indices
-using the same defaults as train_nowcast (max_frames=300, seed=0). Use the
-training config and original Zarr for this fallback.
+using the training config's seed and the original Zarr (max_frames=300).
 """
 
 from __future__ import annotations
@@ -42,7 +41,7 @@ def _band_stats(ds: xr.Dataset, cfg: MLConfig, run_dir: Path) -> tuple[np.ndarra
     train = window_indices(ds["time"].values, *cfg.split["train"], cfg.input_steps, cfg.lead_steps)
     if not train.size:
         raise ValueError("Cannot recompute band statistics without valid training windows")
-    return band_stats(ds, train)
+    return band_stats(ds, train, seed=cfg.seed)
 
 
 def _render(out: Path, t0: pd.Timestamp, fields: dict[str, np.ndarray], valid: np.ndarray) -> None:

@@ -8,8 +8,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
-import time
-from pathlib import Path
+from dataclasses import replace
 
 import numpy as np
 import torch
@@ -20,6 +19,7 @@ from stormcast.config import Config, load_config
 from stormcast.ml.baselines import cold_cloud_events, tune_bt_threshold
 from stormcast.ml.dataset import SatToRadarDataset, band_stats, split_indices
 from stormcast.ml.metrics import Contingency, fss
+from stormcast.ml.training import run_metadata, start_run
 from stormcast.ml.unet import UNet
 
 log = logging.getLogger(__name__)
@@ -61,7 +61,7 @@ def evaluate(model, loader, cfg: Config, device, bt_thresholds: dict | None = No
 
 
 def tune_baseline(ds: xr.Dataset, train_idx: np.ndarray, cfg: Config, max_frames: int = 200) -> dict:
-    rng = np.random.default_rng(0)
+    rng = np.random.default_rng(cfg.ml.seed)
     sample = np.sort(rng.choice(train_idx, size=min(max_frames, len(train_idx)), replace=False))
     bt13 = ds["bt"].sel(band="B13").isel(time=sample).values
     dbz = ds["dbz"].isel(time=sample).values
@@ -75,17 +75,19 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     cfg = load_config(args.config)
-    m = cfg.ml
-    epochs = args.epochs or m.epochs
+    epochs = args.epochs or cfg.ml.epochs
+    m = replace(cfg.ml, task="sat_to_radar", epochs=epochs)
+    cfg = replace(cfg, ml=m)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    run_dir = Path(m.output_dir) / time.strftime("%Y%m%d-%H%M%S")
-    run_dir.mkdir(parents=True, exist_ok=True)
+    run_dir = start_run(cfg)
 
     ds = xr.open_zarr(m.zarr_path)
     times = ds["time"].values
     idx = {name: split_indices(times, *m.split[name], m.history_steps) for name in ("train", "val", "test")}
-    log.info("frames: %s", {k: len(v) for k, v in idx.items()})
-    mean, std = band_stats(ds, idx["train"])
+    windows = {k: len(v) for k, v in idx.items()}
+    log.info("frames: %s", windows)
+    mean, std = band_stats(ds, idx["train"], seed=m.seed)
+    metadata = run_metadata([str(x) for x in ds["band"].values], windows, mean, std, m.seed)
     bt_thresholds = tune_baseline(ds, idx["train"], cfg)
     log.info("cold-cloud baseline thresholds (K): %s", bt_thresholds)
 
@@ -142,8 +144,7 @@ def main(argv: list[str] | None = None) -> None:
     results = {
         "test": test,
         "baseline_bt13_thresholds_k": bt_thresholds,
-        "band_mean": mean.tolist(),
-        "band_std": std.tolist(),
+        **metadata,
         "history": history,
     }
     (run_dir / "metrics.json").write_text(json.dumps(results, indent=2, default=float), encoding="utf-8")

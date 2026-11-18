@@ -17,6 +17,8 @@ pytest.importorskip("cv2")
 pytest.importorskip("matplotlib")
 from PIL import Image  # noqa: E402
 
+from stormcast.config import MLConfig  # noqa: E402
+from stormcast.ml.showcase import _band_stats  # noqa: E402
 from stormcast.ml.unet import UNet  # noqa: E402
 
 TEST_TIME = "2025-08-28 08:00"
@@ -104,3 +106,14 @@ def test_showcase_rejects_incomplete_window(tmp_path, showcase_run):
     assert "no valid test window" in result.stderr.lower()
     assert "2025-08-28 08:10" in result.stderr
     assert not out.exists()
+
+
+def test_showcase_uses_saved_band_statistics(tmp_path):
+    saved = {"band_mean": [251.5, 235.0], "band_std": [13.0, 21.5]}
+    (tmp_path / "metrics.json").write_text(json.dumps(saved), encoding="utf-8")
+
+    # Neither the Zarr values nor a train split are available to recompute statistics.
+    mean, std = _band_stats(xr.Dataset(), MLConfig(), tmp_path)
+
+    np.testing.assert_array_equal(mean, saved["band_mean"])
+    np.testing.assert_array_equal(std, saved["band_std"])

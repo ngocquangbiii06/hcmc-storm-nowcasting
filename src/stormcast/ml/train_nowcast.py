@@ -13,6 +13,7 @@ import argparse
 import json
 import logging
 import time
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -25,6 +26,7 @@ from stormcast.ml.baselines import optical_flow_forecast, persistence
 from stormcast.ml.dataset import band_stats
 from stormcast.ml.metrics import Contingency
 from stormcast.ml.nowcast import SatNowcastDataset, window_indices
+from stormcast.ml.training import run_metadata, start_run
 from stormcast.ml.unet import UNet
 
 log = logging.getLogger(__name__)
@@ -109,20 +111,24 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     cfg = load_config(args.config)
-    m = cfg.ml
+    epochs = args.epochs or cfg.ml.epochs
+    max_train_batches = args.max_train_batches if args.max_train_batches is not None else cfg.ml.max_train_batches
+    m = replace(cfg.ml, task="sat_nowcast", epochs=epochs, max_train_batches=max_train_batches)
+    cfg = replace(cfg, ml=m)
     if m.input_steps < 2:
         raise ValueError("input_steps must be >= 2 (optical flow needs two frames)")
-    epochs = args.epochs or m.epochs
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    run_dir = Path(m.output_dir) / f"nowcast-{time.strftime('%Y%m%d-%H%M%S')}"
-    run_dir.mkdir(parents=True, exist_ok=True)
+    run_dir = start_run(cfg, prefix="nowcast-")
 
     ds = xr.open_zarr(m.sat_zarr_path)
     times = ds["time"].values
     idx = {s: window_indices(times, *m.split[s], m.input_steps, m.lead_steps) for s in ("train", "val", "test")}
-    log.info("windows: %s (device %s)", {k: len(v) for k, v in idx.items()}, device)
-    mean, std = band_stats(ds, idx["train"])
-    b = [str(x) for x in ds["band"].values].index(m.target_band)
+    windows = {k: len(v) for k, v in idx.items()}
+    log.info("windows: %s (device %s)", windows, device)
+    mean, std = band_stats(ds, idx["train"], seed=m.seed)
+    bands = [str(x) for x in ds["band"].values]
+    metadata = run_metadata(bands, windows, mean, std, m.seed)
+    b = bands.index(m.target_band)
     bt = ds["bt"].astype("float16").values if m.preload else None
 
     def loader(split: str, shuffle: bool) -> DataLoader:
@@ -141,7 +147,7 @@ def main(argv: list[str] | None = None) -> None:
         model.train()
         losses, t0 = [], time.perf_counter()
         for n, batch in enumerate(train_dl):
-            if args.max_train_batches and n >= args.max_train_batches:
+            if m.max_train_batches and n >= m.max_train_batches:
                 break
             loss = weighted_l1(forward(model, batch, device), batch, cold_k, device)
             opt.zero_grad()
@@ -169,9 +175,7 @@ def main(argv: list[str] | None = None) -> None:
     results = {
         "test": test,
         "history": history,
-        "band_mean": mean.tolist(),
-        "band_std": std.tolist(),
-        "windows": {k: len(v) for k, v in idx.items()},
+        **metadata,
         "config": {
             "input_steps": m.input_steps,
             "lead_steps": m.lead_steps,
