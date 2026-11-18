@@ -1,0 +1,104 @@
+import json
+import math
+import sys
+from dataclasses import replace
+from unittest.mock import Mock
+
+import numpy as np
+import pandas as pd
+import pytest
+import xarray as xr
+
+from stormcast.ml.baselines import persistence
+
+torch = pytest.importorskip("torch")
+
+from stormcast.ml import train, train_nowcast  # noqa: E402
+
+
+@pytest.fixture
+def training_config(offline_config, tmp_path, monkeypatch):
+    split = {
+        name: (day.isoformat(), day.isoformat())
+        for name, day in zip(("train", "val", "test"), offline_config.period.days(), strict=True)
+    }
+    cfg = replace(
+        offline_config,
+        himawari=replace(offline_config.himawari, bands=("B13",)),
+        ml=replace(offline_config.ml, split=split, input_steps=2, lead_steps=1, batch_size=1, output_dir=str(tmp_path)),
+    )
+    times = [t for day in cfg.period.days() for t in pd.date_range(day, periods=4, freq="10min")]
+    base = np.tile(np.array([200, 202, 204, 206], dtype=np.float32), 3).reshape(-1, 1, 1, 1)
+    bt = base + np.array([[0, 15], [30, 45]], dtype=np.float32)
+    data = xr.Dataset(
+        {
+            "bt": (("time", "band", "y", "x"), bt),
+            "dbz": (("time", "y", "x"), np.where(bt[:, 0] <= 225, 50, 10).astype("float32")),
+        },
+        coords={"time": times, "band": ["B13"]},
+    )
+    monkeypatch.setattr(xr, "open_zarr", Mock(return_value=data))
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
+    return cfg
+
+
+def tiny_model(in_channels, out_channels, *, base, sigmoid_output=True):
+    layer = torch.nn.Conv2d(in_channels, out_channels, kernel_size=1)
+    torch.nn.init.zeros_(layer.weight)
+    torch.nn.init.zeros_(layer.bias)
+    return torch.nn.Sequential(layer, torch.nn.Sigmoid()) if sigmoid_output else layer
+
+
+def test_weighted_mse_weights_heavy_echoes_and_masks_invalid_pixels():
+    target = torch.tensor([0.125, 0.25, 0.5, 0.625, 1.0])
+    pred = target + torch.tensor([1, 2, 3, 4, 99])
+    valid = torch.tensor([True, True, True, True, False])
+
+    assert train.weighted_mse(pred, target, valid, max_dbz=80).item() == pytest.approx((1 + 8 + 45 + 160) / 18)
+    assert train.weighted_mse(pred, target, torch.zeros_like(valid), max_dbz=80).item() == 0.0
+
+
+def test_sat_to_radar_trains_one_epoch_on_cpu(training_config, tmp_path, monkeypatch):
+    monkeypatch.setattr(train, "load_config", Mock(return_value=training_config))
+    monkeypatch.setattr(train, "UNet", tiny_model)
+    monkeypatch.setitem(sys.modules, "mlflow", None)
+
+    train.main(["--epochs", "1"])
+
+    (metrics_path,) = tmp_path.glob("*/metrics.json")
+    metrics = json.loads(metrics_path.read_text(encoding="utf-8"))
+    (epoch,) = metrics["history"]
+    assert epoch["epoch"] == 1
+    assert math.isfinite(epoch["train_loss"]) and epoch["train_loss"] > 0
+    assert math.isfinite(metrics["test"]["model_csi@35"])
+    assert metrics["test"]["baseline_csi@35"] == 1.0
+    state = torch.load(metrics_path.with_name("best.pt"), map_location="cpu", weights_only=True)
+    assert torch.count_nonzero(state["0.weight"]).item() > 0
+
+
+def test_nowcast_trains_one_epoch_and_honors_batch_limit(training_config, tmp_path, monkeypatch):
+    monkeypatch.setattr(train_nowcast, "load_config", Mock(return_value=training_config))
+    monkeypatch.setattr(train_nowcast, "UNet", tiny_model)
+    monkeypatch.setattr(train_nowcast, "optical_flow_forecast", lambda prev, last, leads: persistence(last, leads))
+    plot = Mock()
+    monkeypatch.setattr(train_nowcast, "plot_skill", plot)
+    loss = Mock(wraps=train_nowcast.weighted_l1)
+    monkeypatch.setattr(train_nowcast, "weighted_l1", loss)
+
+    train_nowcast.main(["--epochs", "1", "--max-train-batches", "1"])
+
+    loss.assert_called_once()
+    (metrics_path,) = tmp_path.glob("nowcast-*/metrics.json")
+    metrics = json.loads(metrics_path.read_text(encoding="utf-8"))
+    (epoch,) = metrics["history"]
+    assert epoch["epoch"] == 1
+    assert math.isfinite(epoch["train_loss"]) and epoch["train_loss"] > 0
+    assert metrics["windows"] == {"train": 2, "val": 2, "test": 2}
+    assert set(metrics["test"]) == {"unet", "persistence", "optical_flow"}
+    assert set(metrics["test"]["unet"]) == {"+10min"}
+    assert metrics["test"]["persistence"]["+10min"]["mae_k"] == pytest.approx(2.0)
+    assert math.isfinite(metrics["test"]["unet"]["+10min"]["mae_k"])
+    state = torch.load(metrics_path.with_name("best.pt"), map_location="cpu", weights_only=True)
+    assert torch.count_nonzero(state["bias"]).item() == 1
+    plot.assert_called_once()
+    assert plot.call_args.args[2] == metrics_path.with_name("skill_vs_lead.png")

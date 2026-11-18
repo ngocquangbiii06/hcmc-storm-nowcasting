@@ -62,6 +62,7 @@ def _write_sat_silver(tmp_path, cfg, times):
 
 
 def test_build_sat_zarr_and_train_smoke(tmp_path):
+    pytest.importorskip("cv2")
     cfg = load_config("configs/default.yaml")
     cfg = replace(cfg, grid=GridConfig(size=32, resolution_m=1000))
     times = pd.date_range("2025-08-01", "2025-08-03 23:50", freq="10min")
