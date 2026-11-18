@@ -122,6 +122,7 @@ notebooks/                     Kaggle / Colab ingest (CPU) and training (GPU)
 scripts/                       quick-look figures, Colab packaging
 tests/                         unit + integration tests (incl. synthetic radar and a training smoke run)
 ```
+[U-Net nowcasting model card](docs/MODEL_CARD.md)
 
 ## Data
 
