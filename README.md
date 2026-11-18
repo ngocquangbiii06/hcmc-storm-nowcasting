@@ -93,6 +93,15 @@ python -m stormcast.ml.train_nowcast
 dagster dev -f src/stormcast/orchestration/dagster_defs.py           # UI with lineage + backfills
 ```
 
+With the local satellite Zarr and a trained run, compare observed B13 with U-Net, optical flow, and persistence
+for one test window. Use the training config and the nominal UTC time of the last input frame.
+The CLI exports a PNG grid or, with `--out showcase.gif`, one GIF frame per lead time.
+
+```bash
+python -m stormcast.ml.showcase --config configs/default.yaml --run-dir runs/nowcast-YYYYMMDD-HHMMSS \
+  --time "2025-08-28 08:00" --out showcase.png
+```
+
 On a slow connection, run next to the data instead:
 - **Kaggle** (runs in the background): [notebooks/kaggle_himawari.ipynb](notebooks/kaggle_himawari.ipynb) (CPU, internet on) → add its output as input to [notebooks/kaggle_train_nowcast.ipynb](notebooks/kaggle_train_nowcast.ipynb) (GPU T4).
 - **Colab**: `python scripts/package_for_colab.py`, upload `dist/stormcast-code.zip` to `MyDrive/stormcast/`, run [notebooks/colab_himawari.ipynb](notebooks/colab_himawari.ipynb) then [notebooks/colab_train_nowcast.ipynb](notebooks/colab_train_nowcast.ipynb).
