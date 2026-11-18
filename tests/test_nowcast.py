@@ -1,4 +1,5 @@
 """Satellite nowcasting: windows, baselines, Himawari-only gold store, and an end-to-end training smoke run."""
+
 import json
 from dataclasses import replace
 
@@ -76,9 +77,15 @@ def test_build_sat_zarr_and_train_smoke(tmp_path):
     raw["grid"]["size"] = 32
     raw["ml"].update(
         sat_zarr_path=str(store),
-        split={"train": ["2025-08-01", "2025-08-01"], "val": ["2025-08-02", "2025-08-02"],
-               "test": ["2025-08-03", "2025-08-03"]},
-        batch_size=8, epochs=1, base_channels=8, output_dir=str(tmp_path / "runs"),
+        split={
+            "train": ["2025-08-01", "2025-08-01"],
+            "val": ["2025-08-02", "2025-08-02"],
+            "test": ["2025-08-03", "2025-08-03"],
+        },
+        batch_size=8,
+        epochs=1,
+        base_channels=8,
+        output_dir=str(tmp_path / "runs"),
     )
     cfg_path = tmp_path / "cfg.yaml"
     cfg_path.write_text(yaml.safe_dump(raw), encoding="utf-8")

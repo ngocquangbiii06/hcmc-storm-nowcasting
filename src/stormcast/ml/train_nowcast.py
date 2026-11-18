@@ -6,6 +6,7 @@ Input : `input_steps` past frames of all 5 IR bands (t-30 ... t)
 Output: B13 brightness temperature at t+10 ... t+60 min, predicted as a *change* from the last frame
 Score : MAE (K) and CSI of cold-cloud events (BT <= 235 K convective cloud, <= 220 K deep convection)
 """
+
 from __future__ import annotations
 
 import argparse
@@ -151,22 +152,41 @@ def main(argv: list[str] | None = None) -> None:
         val = evaluate(model, val_dl, cfg, device, float(mean[b]), float(std[b]), baselines=False)
         score = mean_csi(val, cold_k)
         history.append({"epoch": epoch, "train_loss": float(np.mean(losses)), "val_mean_csi": score})
-        log.info("epoch %d  loss %.4f  val mean CSI@%gK %.3f  (%.0fs)", epoch, np.mean(losses), cold_k, score,
-                 time.perf_counter() - t0)
+        log.info(
+            "epoch %d  loss %.4f  val mean CSI@%gK %.3f  (%.0fs)",
+            epoch,
+            np.mean(losses),
+            cold_k,
+            score,
+            time.perf_counter() - t0,
+        )
         if epoch == 1 or np.nan_to_num(score, nan=-1) > best:
             best = float(np.nan_to_num(score, nan=-1))
             torch.save(model.state_dict(), run_dir / "best.pt")
 
     model.load_state_dict(torch.load(run_dir / "best.pt", map_location=device))
     test = evaluate(model, test_dl, cfg, device, float(mean[b]), float(std[b]), baselines=True)
-    results = {"test": test, "history": history, "band_mean": mean.tolist(), "band_std": std.tolist(),
-               "windows": {k: len(v) for k, v in idx.items()}, "config": {"input_steps": m.input_steps,
-               "lead_steps": m.lead_steps, "base_channels": m.base_channels, "epochs": epochs}}
+    results = {
+        "test": test,
+        "history": history,
+        "band_mean": mean.tolist(),
+        "band_std": std.tolist(),
+        "windows": {k: len(v) for k, v in idx.items()},
+        "config": {
+            "input_steps": m.input_steps,
+            "lead_steps": m.lead_steps,
+            "base_channels": m.base_channels,
+            "epochs": epochs,
+        },
+    }
     (run_dir / "metrics.json").write_text(json.dumps(results, indent=2, default=float), encoding="utf-8")
     plot_skill(test, m.bt_thresholds_k, run_dir / "skill_vs_lead.png")
     for method, per_lead in test.items():
-        log.info("%-13s %s", method, "  ".join(f"{k}: CSI@{cold_k:g} {v[f'csi@{cold_k:g}K']:.3f}"
-                                                for k, v in per_lead.items()))
+        log.info(
+            "%-13s %s",
+            method,
+            "  ".join(f"{k}: CSI@{cold_k:g} {v[f'csi@{cold_k:g}K']:.3f}" for k, v in per_lead.items()),
+        )
     log.info("results in %s", run_dir)
 
 

@@ -3,6 +3,7 @@
 Cold-cloud baseline: deep convection has very cold cloud tops, so "BT(10.4 um, B13) below
 T => reflectivity above X dBZ". T is tuned on the training split for each dBZ threshold.
 """
+
 from __future__ import annotations
 
 import numpy as np
@@ -35,6 +36,7 @@ def cold_cloud_events(bt13: np.ndarray, bt_threshold: float) -> np.ndarray:
 
 # --- satellite nowcasting baselines -------------------------------------------------------------
 
+
 def persistence(last: np.ndarray, lead_steps: int) -> np.ndarray:
     """Nothing changes: repeat the last observed frame for every lead time."""
     return np.repeat(last[None], lead_steps, axis=0)
@@ -55,8 +57,16 @@ def optical_flow_forecast(
         return np.clip(scaled, 0, 255).astype(np.uint8)
 
     flow = cv2.calcOpticalFlowFarneback(
-        to_u8(prev), to_u8(last), None, pyr_scale=0.5, levels=3, winsize=15, iterations=3, poly_n=5,
-        poly_sigma=1.2, flags=0,
+        to_u8(prev),
+        to_u8(last),
+        None,
+        pyr_scale=0.5,
+        levels=3,
+        winsize=15,
+        iterations=3,
+        poly_n=5,
+        poly_sigma=1.2,
+        flags=0,
     )
     h, w = last.shape
     gx, gy = np.meshgrid(np.arange(w, dtype=np.float32), np.arange(h, dtype=np.float32))

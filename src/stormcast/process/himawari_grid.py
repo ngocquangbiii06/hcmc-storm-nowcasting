@@ -1,4 +1,5 @@
 """Silver layer for Himawari: HSD segments -> brightness temperature of 5 IR bands on the shared grid (SatPy)."""
+
 from __future__ import annotations
 
 import logging

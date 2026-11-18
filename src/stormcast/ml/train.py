@@ -1,7 +1,8 @@
 """Train the satellite -> radar U-Net and compare it with the cold-cloud baseline.
 
-    python -m stormcast.ml.train --config configs/default.yaml
+python -m stormcast.ml.train --config configs/default.yaml
 """
+
 from __future__ import annotations
 
 import argparse
@@ -102,8 +103,15 @@ def main(argv: list[str] | None = None) -> None:
         import mlflow
 
         mlflow.start_run(run_name=run_dir.name)
-        mlflow.log_params({"history_steps": m.history_steps, "base_channels": m.base_channels, "lr": m.lr,
-                           "batch_size": m.batch_size, "epochs": epochs})
+        mlflow.log_params(
+            {
+                "history_steps": m.history_steps,
+                "base_channels": m.base_channels,
+                "lr": m.lr,
+                "batch_size": m.batch_size,
+                "epochs": epochs,
+            }
+        )
     except ImportError:
         mlflow = None
 
@@ -131,8 +139,13 @@ def main(argv: list[str] | None = None) -> None:
 
     model.load_state_dict(torch.load(run_dir / "best.pt", map_location=device))
     test = evaluate(model, test_dl, cfg, device, bt_thresholds)
-    results = {"test": test, "baseline_bt13_thresholds_k": bt_thresholds,
-               "band_mean": mean.tolist(), "band_std": std.tolist(), "history": history}
+    results = {
+        "test": test,
+        "baseline_bt13_thresholds_k": bt_thresholds,
+        "band_mean": mean.tolist(),
+        "band_std": std.tolist(),
+        "history": history,
+    }
     (run_dir / "metrics.json").write_text(json.dumps(results, indent=2, default=float), encoding="utf-8")
     if mlflow:
         mlflow.log_metrics({f"test_{k.replace('@', '_at_')}": v for k, v in test.items()})

@@ -1,7 +1,8 @@
 """Zip the code (no data, no venv) for notebooks/colab_himawari.ipynb.
 
-    python scripts/package_for_colab.py      ->  dist/stormcast-code.zip  (upload to MyDrive/stormcast/)
+python scripts/package_for_colab.py      ->  dist/stormcast-code.zip  (upload to MyDrive/stormcast/)
 """
+
 from __future__ import annotations
 
 import zipfile

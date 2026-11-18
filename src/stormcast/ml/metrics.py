@@ -3,6 +3,7 @@
 Accumulate the contingency table over the whole test set and compute scores once;
 averaging per-frame CSI over-weights frames with almost no rain.
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass

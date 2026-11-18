@@ -1,4 +1,5 @@
 """Synthetic radar volume -> CAPPI: checks orientation, no-echo filling and coverage NaNs."""
+
 import numpy as np
 import pytest
 
@@ -24,8 +25,10 @@ def make_volume(storm_azimuth: float, storm_range_m: float):
 
     az = radar.azimuth["data"][:, None]
     rng = radar.range["data"][None, :]
-    dist = np.hypot(rng * np.sin(np.deg2rad(az)) - storm_range_m * np.sin(np.deg2rad(storm_azimuth)),
-                    rng * np.cos(np.deg2rad(az)) - storm_range_m * np.cos(np.deg2rad(storm_azimuth)))
+    dist = np.hypot(
+        rng * np.sin(np.deg2rad(az)) - storm_range_m * np.sin(np.deg2rad(storm_azimuth)),
+        rng * np.cos(np.deg2rad(az)) - storm_range_m * np.cos(np.deg2rad(storm_azimuth)),
+    )
     dbz = np.ma.masked_where(dist > 8000, np.full(dist.shape, 50.0, dtype="float32"))  # masked = no echo
     radar.add_field("reflectivity", {"data": dbz, "units": "dBZ"})
     return radar

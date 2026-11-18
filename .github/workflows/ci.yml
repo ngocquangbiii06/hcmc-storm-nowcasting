@@ -21,6 +21,8 @@ jobs:
         run: pip install -e ".[dev,radar,orchestration]"
       - name: Lint
         run: ruff check .
+      - name: Format check
+        run: ruff format --check src tests scripts
       - name: Unit tests
         run: pytest
       - name: Smoke test - Himawari segment selection against the live NOAA bucket

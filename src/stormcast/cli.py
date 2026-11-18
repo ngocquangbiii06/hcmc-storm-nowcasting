@@ -1,4 +1,5 @@
 """Command line entry point:  stormcast <step> [--start YYYY-MM-DD --end YYYY-MM-DD]"""
+
 from __future__ import annotations
 
 import argparse

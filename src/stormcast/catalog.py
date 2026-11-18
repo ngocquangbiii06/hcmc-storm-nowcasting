@@ -3,6 +3,7 @@
 Layout: data/catalog/<table>/date=YYYY-MM-DD.parquet
 Query everything with DuckDB:  SELECT * FROM 'data/catalog/<table>/*.parquet'
 """
+
 from __future__ import annotations
 
 from datetime import date

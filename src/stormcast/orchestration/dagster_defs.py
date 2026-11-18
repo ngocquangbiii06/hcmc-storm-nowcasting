@@ -83,6 +83,13 @@ def data_quality_report() -> MaterializeResult:
 
 defs = Definitions(
     assets=[
-        himawari_raw, radar_index, himawari_frames, radar_frames, pairs, gold_zarr, gold_sat_zarr, data_quality_report
+        himawari_raw,
+        radar_index,
+        himawari_frames,
+        radar_frames,
+        pairs,
+        gold_zarr,
+        gold_sat_zarr,
+        data_quality_report,
     ]
 )

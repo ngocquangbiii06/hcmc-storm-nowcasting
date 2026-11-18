@@ -1,4 +1,5 @@
 """Pipeline steps. Plain functions over (config, day) so the CLI and Dagster share one implementation."""
+
 from __future__ import annotations
 
 import logging
@@ -35,6 +36,7 @@ def _run_pool(fn, jobs: list[tuple], workers: int) -> list[dict]:
 
 # --- bronze -------------------------------------------------------------------------------------
 
+
 def himawari_download(cfg: Config, day: date) -> pd.DataFrame:
     from stormcast.ingest.himawari import download_day
 
@@ -58,6 +60,7 @@ def radar_index(cfg: Config, archive: Path | None = None) -> pd.DataFrame:
 
 
 # --- silver -------------------------------------------------------------------------------------
+
 
 def himawari_process(cfg: Config, day: date) -> pd.DataFrame:
     from stormcast.process.himawari_grid import process_timestep, satpy_tmp_dir
@@ -100,6 +103,7 @@ def radar_process(cfg: Config, day: date) -> pd.DataFrame:
 
 
 # --- gold ---------------------------------------------------------------------------------------
+
 
 def align(cfg: Config, day: date) -> pd.DataFrame:
     from stormcast.align import pair_frames

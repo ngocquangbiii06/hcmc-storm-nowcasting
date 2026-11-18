@@ -12,6 +12,7 @@ test:
 
 lint:
 	ruff check .
+	ruff format --check src tests scripts
 
 segments:
 	stormcast segments

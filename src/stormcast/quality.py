@@ -1,4 +1,5 @@
 """Data-quality rules applied to every processed frame, plus time-coverage checks."""
+
 from __future__ import annotations
 
 import numpy as np

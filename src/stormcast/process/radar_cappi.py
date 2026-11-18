@@ -1,4 +1,5 @@
 """Silver layer for radar: raw volume -> cleaned CAPPI on the shared 256x256 grid (Py-ART)."""
+
 from __future__ import annotations
 
 import logging

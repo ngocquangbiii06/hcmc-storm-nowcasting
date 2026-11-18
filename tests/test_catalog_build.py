@@ -39,8 +39,16 @@ def test_build_zarr_appends_days(tmp_path):
         sp, rp = tmp_path / f"s{i}.nc", tmp_path / f"r{i}.nc"
         _write_silver(sp, "bt", ("band", "y", "x"), np.full((5, 8, 8), 250.0 + i, dtype="float32"))
         _write_silver(rp, "dbz", ("y", "x"), np.full((8, 8), 10.0 * i, dtype="float32"))
-        rows.append({"time": t, "sat_obs_time": t + pd.Timedelta(minutes=4), "radar_time": t,
-                     "sat_path": str(sp), "radar_path": str(rp), "dt_seconds": -240.0})
+        rows.append(
+            {
+                "time": t,
+                "sat_obs_time": t + pd.Timedelta(minutes=4),
+                "radar_time": t,
+                "sat_path": str(sp),
+                "radar_path": str(rp),
+                "dt_seconds": -240.0,
+            }
+        )
     out = build_zarr(cfg, pd.DataFrame(rows), tmp_path / "gold.zarr")
 
     ds = xr.open_zarr(out)

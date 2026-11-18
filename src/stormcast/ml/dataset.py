@@ -1,4 +1,5 @@
 """PyTorch dataset over the gold Zarr store: satellite BT (t, t-10, ...) -> radar CAPPI at t."""
+
 from __future__ import annotations
 
 import numpy as np

@@ -1,4 +1,5 @@
 """Bronze layer for radar: unpack the archive from the supervisor and index every volume by scan time."""
+
 from __future__ import annotations
 
 import logging

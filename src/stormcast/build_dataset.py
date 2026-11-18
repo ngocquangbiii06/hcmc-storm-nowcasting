@@ -4,6 +4,7 @@ Two products share one writer:
   * build_sat_zarr  - Himawari only (satellite nowcasting; needs no radar)
   * build_zarr      - Himawari + radar pairs (satellite -> radar retrieval)
 """
+
 from __future__ import annotations
 
 import logging

@@ -1,4 +1,5 @@
 """Markdown data-quality report built from the catalog (the numbers you quote in the README / CV)."""
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -61,8 +62,10 @@ def build_report(cfg: Config) -> Path:
     out.append("\n## Paired dataset\n")
     if not pairs.empty:
         out.append(f"- Pairs: {len(pairs)}\n")
-        out.append(f"- |radar - satellite| time difference: median {pairs['dt_seconds'].abs().median() / 60:.1f} min, "
-                   f"max {pairs['dt_seconds'].abs().max() / 60:.1f} min\n")
+        out.append(
+            f"- |radar - satellite| time difference: median {pairs['dt_seconds'].abs().median() / 60:.1f} min, "
+            f"max {pairs['dt_seconds'].abs().max() / 60:.1f} min\n"
+        )
     else:
         out.append("_no pairs yet_\n")
 

@@ -4,6 +4,7 @@ Maps lat/lon to full-disk line/column using the normalized geostationary project
 from the JMA Himawari Standard Data (HSD) User's Guide. Used to download only the
 segments that cover our target grid instead of the whole disk.
 """
+
 from __future__ import annotations
 
 import math

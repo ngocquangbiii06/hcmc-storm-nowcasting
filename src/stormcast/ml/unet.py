@@ -1,4 +1,5 @@
 """Compact U-Net (Ronneberger et al., 2015) for 256x256 inputs."""
+
 from __future__ import annotations
 
 import torch
