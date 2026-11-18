@@ -18,9 +18,9 @@ jobs:
           python-version: ${{ matrix.python }}
           cache: pip
       - name: Install
-        run: pip install -e ".[dev,radar]"
+        run: pip install -e ".[dev,radar,orchestration]"
       - name: Lint
-        run: ruff check src tests
+        run: ruff check .
       - name: Unit tests
         run: pytest
       - name: Smoke test - Himawari segment selection against the live NOAA bucket

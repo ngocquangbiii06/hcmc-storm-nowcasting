@@ -5,7 +5,6 @@
 Backfill August in the UI (Assets -> Materialize -> select partitions), and re-run any
 single failed day without touching the others.
 """
-from __future__ import annotations
 
 import os
 from datetime import date
