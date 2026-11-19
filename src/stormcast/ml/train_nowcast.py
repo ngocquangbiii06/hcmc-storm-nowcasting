@@ -17,6 +17,7 @@ from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 import torch
 import xarray as xr
 from torch.utils.data import DataLoader
@@ -70,16 +71,25 @@ def evaluate(model, loader, cfg: Config, device, mean_b: float, std_b: float, ba
                     tables[m][t][j].update_events(f[:, j] <= t, target[:, j] <= t, ok[:, j])
     return {
         m: {
-            f"+{10 * (j + 1)}min": {"mae_k": float(abs_err[m][j] / max(count[m][j], 1))}
-            | {f"csi@{t:g}K": tables[m][t][j].csi for t in thresholds}
+            f"+{10 * (j + 1)}min": {
+                # No valid pixel pair means "unknown", not a perfect 0 K error.
+                "mae_k": float(abs_err[m][j] / count[m][j]) if count[m][j] else float("nan")
+            }
+            | {f"csi@{threshold_key(t)}K": tables[m][t][j].csi for t in thresholds}
             for j in range(leads)
         }
         for m in methods
     }
 
 
+def threshold_key(threshold: float) -> str:
+    """`235` for whole numbers, the exact value otherwise (`:g` would merge 234.9999 and 235)."""
+    short = f"{threshold:g}"
+    return short if float(short) == float(threshold) else repr(float(threshold))
+
+
 def mean_csi(result: dict, threshold: float) -> float:
-    return float(np.nanmean([v[f"csi@{threshold:g}K"] for v in result["unet"].values()]))
+    return float(np.nanmean([v[f"csi@{threshold_key(threshold)}K"] for v in result["unet"].values()]))
 
 
 def plot_skill(results: dict, thresholds, path: Path) -> None:
@@ -90,7 +100,7 @@ def plot_skill(results: dict, thresholds, path: Path) -> None:
         import matplotlib.pyplot as plt
     except ImportError:
         return
-    metrics = ["mae_k"] + [f"csi@{t:g}K" for t in thresholds]
+    metrics = ["mae_k"] + [f"csi@{threshold_key(t)}K" for t in thresholds]
     fig, axes = plt.subplots(1, len(metrics), figsize=(4.2 * len(metrics), 3.6), constrained_layout=True)
     for ax, metric in zip(axes, metrics, strict=True):
         for method, per_lead in results.items():
@@ -103,14 +113,27 @@ def plot_skill(results: dict, thresholds, path: Path) -> None:
     fig.savefig(path, dpi=120)
 
 
+def check_disjoint_splits(split: dict) -> None:
+    """Train/val/test must not share days, otherwise validation and test are not independent."""
+    spans = {name: (pd.Timestamp(split[name][0]), pd.Timestamp(split[name][1])) for name in split}
+    names = sorted(spans)
+    for i, first in enumerate(names):
+        for second in names[i + 1 :]:
+            if spans[first][0] <= spans[second][1] and spans[second][0] <= spans[first][1]:
+                raise ValueError(f"ml.split {first!r} and {second!r} overlap; use disjoint day ranges")
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--config", default="configs/default.yaml")
     parser.add_argument("--epochs", type=int)
     parser.add_argument("--max-train-batches", type=int, help="cap batches per epoch (quick smoke runs)")
     args = parser.parse_args(argv)
+    if args.max_train_batches is not None and args.max_train_batches < 0:
+        parser.error("--max-train-batches must be 0 (no cap) or a positive number")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     cfg = load_config(args.config)
+    check_disjoint_splits(cfg.ml.split)
     epochs = args.epochs or cfg.ml.epochs
     max_train_batches = args.max_train_batches if args.max_train_batches is not None else cfg.ml.max_train_batches
     m = replace(cfg.ml, task="sat_nowcast", epochs=epochs, max_train_batches=max_train_batches)
@@ -189,7 +212,7 @@ def main(argv: list[str] | None = None) -> None:
         log.info(
             "%-13s %s",
             method,
-            "  ".join(f"{k}: CSI@{cold_k:g} {v[f'csi@{cold_k:g}K']:.3f}" for k, v in per_lead.items()),
+            "  ".join(f"{k}: CSI@{cold_k:g} {v[f'csi@{threshold_key(cold_k)}K']:.3f}" for k, v in per_lead.items()),
         )
     log.info("results in %s", run_dir)
 

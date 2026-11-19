@@ -259,12 +259,22 @@ def main(argv: list[str] | None = None) -> None:
         outputs = [render_markdown(runs, args.split, series, thresholds, leads).encode("utf-8")]
         if args.out_png is not None:
             outputs.append(render_png(series, thresholds, leads))
+        for path in paths:
+            if not path.parent.is_dir():
+                raise ValueError(f"output folder {path.parent} does not exist")
         if args.overwrite:
             replace_outputs(paths, outputs)
         else:
-            for path, content in zip(paths, outputs, strict=True):
-                with path.open("xb") as stream:
-                    stream.write(content)
+            created = []
+            try:
+                for path, content in zip(paths, outputs, strict=True):
+                    with path.open("xb") as stream:
+                        created.append(path)
+                        stream.write(content)
+            except BaseException:
+                for path in created:  # a failed run must not block the corrected re-run
+                    path.unlink(missing_ok=True)
+                raise
     except FileExistsError as exc:
         parser.error(f"{exc.filename or exc} already exists; use --overwrite to replace it")
     except (ImportError, OSError, ValueError) as exc:

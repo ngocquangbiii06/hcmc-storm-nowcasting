@@ -43,6 +43,8 @@ def evaluate(model, loader, cfg: Config, device, bt_thresholds: dict | None = No
     tables = {t: Contingency() for t in thresholds}
     base_tables = {t: Contingency() for t in thresholds}
     fss_35 = []
+    # "9 km" must stay 9 km whatever the grid spacing (3 km cells -> 3 cells).
+    fss_window = max(1, round(9000 / cfg.grid.resolution_m))
     for batch in loader:
         pred = model(batch["x"].to(device)).cpu().numpy()[:, 0] * cfg.ml.max_dbz
         obs = batch["dbz"].numpy()
@@ -52,7 +54,7 @@ def evaluate(model, loader, cfg: Config, device, bt_thresholds: dict | None = No
             tables[t].update(pred, obs, t, valid)
             if bt_thresholds:
                 base_tables[t].update_events(cold_cloud_events(bt13, bt_thresholds[t]), obs >= t, valid)
-        fss_35 += [fss(p, o, 35.0, window=9) for p, o in zip(pred, obs, strict=True)]
+        fss_35 += [fss(p, o, 35.0, window=fss_window) for p, o in zip(pred, obs, strict=True)]
     out = {f"model_{k}@{t:g}": v for t in thresholds for k, v in tables[t].as_dict().items()}
     out["model_fss@35_9km"] = float(np.nanmean(fss_35)) if fss_35 else float("nan")
     if bt_thresholds:
@@ -78,6 +80,11 @@ def main(argv: list[str] | None = None) -> None:
     epochs = args.epochs or cfg.ml.epochs
     m = replace(cfg.ml, task="sat_to_radar", epochs=epochs)
     cfg = replace(cfg, ml=m)
+    if 35 not in {float(t) for t in m.thresholds_dbz}:
+        raise ValueError("ml.thresholds_dbz must include 35: it selects the best checkpoint")
+    from stormcast.ml.train_nowcast import check_disjoint_splits
+
+    check_disjoint_splits(m.split)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     run_dir = start_run(cfg)
 

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 from pathlib import Path
 
 import numpy as np
@@ -98,6 +99,8 @@ def main(argv: list[str] | None = None) -> None:
     if args.out.suffix.lower() not in {".png", ".gif"}:
         parser.error("--out must end in .png or .gif")
     try:
+        if re.search(r"[.,]\d{10,}", args.time):
+            raise ValueError("sub-nanosecond precision")
         t0 = pd.Timestamp(args.time)
     except ValueError:
         parser.error(f"Invalid --time {args.time!r}. Use a UTC timestamp such as '2025-08-28 08:00'.")

@@ -44,3 +44,19 @@ Codex read the modules not covered before (read-only); Claude re-ran every scrip
 - `/v1/forecast` accepted sub-nanosecond offsets by truncating them — now 422.
 
 Not changed: concurrent writers of the same day partition still follow last-writer-wins (documented behaviour of `write_partition`).
+
+## Round 4 (20/11/2026) — training, compare_runs, showcase, Dagster report
+
+Codex read `ml/train_nowcast.py`, `ml/train.py`, `ml/compare_runs.py`, `ml/showcase.py`, `serve/__main__.py`, `orchestration/*`; 9 findings, all reproduced by Claude first. Tests: `tests/test_core_fixes_round3.py`.
+
+- Train/val/test configs sharing days trained on the test windows → both trainers now refuse overlapping `ml.split` ranges.
+- `--max-train-batches -1` skipped every update yet saved the untrained model with a CSI → negative values rejected (CLI and `ml.max_train_batches`).
+- MAE was `0.0` when no valid pixel pair existed → `NaN` ("unknown").
+- Thresholds 235 and 234.9999 both formatted as `csi@235K` and overwrote each other → `threshold_key` keeps the exact value when `:g` would lose it.
+- `model_fss@35_9km` always used a 9-cell window (27 km at 3 km spacing) → window follows `grid.resolution_m`.
+- The radar trainer crashed after epoch 1 when `thresholds_dbz` had no 35 → refused up front.
+- `compare_runs` left `result.md` behind when the PNG path was bad, blocking the corrected re-run → output folders are checked first and partial outputs are removed.
+- `data_quality_report` lineage ignored radar and pair catalogs it reads → it depends on all of them.
+- `showcase --time` accepted sub-nanosecond offsets → rejected.
+
+Not verified: determinism on GPU (the environment has CPU PyTorch only).

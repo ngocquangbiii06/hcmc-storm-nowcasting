@@ -136,3 +136,113 @@ def test_report_counts_only_downloaded_bytes_and_uses_the_configured_cadence(tmp
 
 def test_default_config_still_loads():
     assert isinstance(load_config("configs/default.yaml"), Config)
+
+
+# --- round 4: training, compare_runs, showcase, dagster report -------------------------------
+
+torch = pytest.importorskip("torch")
+
+
+def test_thresholds_that_differ_slightly_keep_separate_csi_keys():
+    from stormcast.ml.train_nowcast import mean_csi, threshold_key
+
+    assert threshold_key(235) == "235" and threshold_key(220.0) == "220"
+    assert threshold_key(234.9999) == "234.9999" != threshold_key(235)
+    result = {"unet": {"+10min": {"csi@235K": 0.5, "csi@234.9999K": 1.0}}}
+    assert mean_csi(result, 235) == 0.5 and mean_csi(result, 234.9999) == 1.0
+
+
+def test_mae_is_unknown_not_zero_without_valid_pairs(offline_config):
+    from stormcast.ml.train_nowcast import evaluate
+
+    result = evaluate(torch.nn.Identity(), [], offline_config, torch.device("cpu"), 0.0, 1.0, baselines=False)
+    lead = result["unet"]["+10min"]
+    assert lead["mae_k"] != lead["mae_k"]  # NaN
+
+
+def test_overlapping_day_splits_are_rejected():
+    from stormcast.ml.train_nowcast import check_disjoint_splits
+
+    check_disjoint_splits({"train": ["2025-08-01", "2025-08-01"], "val": ["2025-08-02", "2025-08-02"]})
+    with pytest.raises(ValueError, match="overlap"):
+        check_disjoint_splits({"train": ["2025-08-01", "2025-08-02"], "val": ["2025-08-02", "2025-08-03"]})
+
+
+def test_negative_batch_cap_is_rejected(tmp_path):
+    from stormcast.ml import train_nowcast
+
+    with pytest.raises(SystemExit):
+        train_nowcast.main(["--max-train-batches", "-1"])
+    path = tmp_path / "c.yaml"
+    path.write_text("ml: {max_train_batches: -3}", encoding="utf-8")
+    with pytest.raises(ValueError, match="max_train_batches"):
+        load_config(path)
+
+
+def test_fss_window_follows_the_grid_spacing(offline_config):
+    from dataclasses import replace
+
+    import numpy as np
+
+    from stormcast.ml.train import evaluate
+
+    class Model(torch.nn.Module):
+        def forward(self, x):
+            out = torch.zeros(x.shape[0], 1, 16, 16)
+            out[:, 0, 8, 4] = 35.0 / 70.0
+            return out
+
+    cfg = replace(
+        offline_config,
+        grid=replace(offline_config.grid, resolution_m=3000),
+        ml=replace(offline_config.ml, thresholds_dbz=(35,), max_dbz=70.0),
+    )
+    obs = np.zeros((1, 16, 16), dtype="float32")
+    obs[0, 8, 8] = 40.0
+    batch = {"x": torch.zeros(1, 1, 16, 16), "dbz": torch.from_numpy(obs), "bt13": torch.zeros(1, 16, 16)}
+    result = evaluate(Model(), [batch], cfg, torch.device("cpu"))
+    assert result["model_fss@35_9km"] == 0.0  # events 4 cells apart; 9 km is a 3-cell window here
+
+
+def test_train_requires_the_35_dbz_threshold(offline_config, monkeypatch, tmp_path):
+    from dataclasses import replace
+
+    from stormcast.ml import train
+
+    cfg = replace(offline_config, ml=replace(offline_config.ml, thresholds_dbz=(20, 45)))
+    monkeypatch.setattr(train, "load_config", lambda path: cfg)
+    with pytest.raises(ValueError, match="35"):
+        train.main([])
+
+
+def test_compare_runs_failure_leaves_no_partial_output(tmp_path):
+    from tests.test_compare_runs import compare, write_run
+
+    run = write_run(tmp_path, "A", {"unet": {"+10min": {"csi@235K": 0.5}}})
+    md = tmp_path / "result.md"
+    first = compare(run, "--out-md", md, "--out-png", tmp_path / "absent" / "result.png")
+    assert first.returncode == 2 and not md.exists()
+    assert "does not exist" in first.stderr
+    assert compare(run, "--out-md", md).returncode == 0
+
+
+def test_showcase_rejects_sub_nanosecond_time(tmp_path):
+    import subprocess
+    import sys
+
+    result = subprocess.run(
+        [sys.executable, "-m", "stormcast.ml.showcase", "--config", "configs/default.yaml",
+         "--run-dir", str(tmp_path), "--time", "2025-08-28T07:10:00.0000000001+07:00",
+         "--out", str(tmp_path / "x.png")],
+        capture_output=True, text=True, encoding="utf-8", check=False,
+    )  # fmt: skip
+    assert result.returncode == 2 and "Invalid --time" in result.stderr
+
+
+def test_quality_report_depends_on_every_catalog_it_reads():
+    pytest.importorskip("dagster")
+    from stormcast.orchestration import dagster_defs as d
+
+    assert d.data_quality_report.dependency_keys == {
+        d.himawari_raw.key, d.himawari_frames.key, d.radar_index.key, d.radar_frames.key, d.pairs.key
+    }  # fmt: skip

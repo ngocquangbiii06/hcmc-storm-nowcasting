@@ -83,7 +83,7 @@ def gold_sat_zarr() -> MaterializeResult:
     return MaterializeResult(metadata={"path": str(path)})
 
 
-@asset(deps=[himawari_frames], group_name="gold")
+@asset(deps=[himawari_raw, himawari_frames, radar_index, radar_frames, pairs], group_name="gold")
 def data_quality_report() -> MaterializeResult:
     from stormcast.report import build_report
 

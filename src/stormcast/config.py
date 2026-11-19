@@ -208,6 +208,10 @@ def validate_config(cfg: Config) -> Config:
         need(getattr(cfg.ml, name) >= 1, f"ml.{name} must be at least 1, got {getattr(cfg.ml, name)}")
     need(cfg.ml.lr > 0, f"ml.lr must be positive, got {cfg.ml.lr}")
     need(
+        cfg.ml.max_train_batches is None or cfg.ml.max_train_batches >= 0,
+        f"ml.max_train_batches must be 0/empty (no cap) or positive, got {cfg.ml.max_train_batches}",
+    )
+    need(
         cfg.ml.target_band in cfg.himawari.bands,
         f"ml.target_band {cfg.ml.target_band!r} is not in himawari.bands {list(cfg.himawari.bands)}",
     )
