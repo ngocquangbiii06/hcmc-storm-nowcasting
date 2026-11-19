@@ -62,6 +62,23 @@ def radar_index(cfg: Config, archive: Path | None = None) -> pd.DataFrame:
 # --- silver -------------------------------------------------------------------------------------
 
 
+def _keep_earlier_ok_frames(previous: pd.DataFrame, new: pd.DataFrame) -> pd.DataFrame:
+    """A failed re-download or re-run must not erase silver frames that were already processed OK.
+
+    A timestep reprocessed successfully replaces its old row; otherwise an earlier OK row is kept.
+    """
+    if previous.empty or "status" not in previous:
+        return new
+    earlier = previous[previous["status"] == "ok"]
+    if new.empty:
+        return earlier.reset_index(drop=True)
+    redone = set(new.loc[new["status"] == "ok", "nominal_time"])
+    kept = earlier[~earlier["nominal_time"].isin(redone)]
+    shadowed = set(kept["nominal_time"])
+    fresh = new[new["status"].eq("ok") | ~new["nominal_time"].isin(shadowed)]
+    return pd.concat([kept, fresh], ignore_index=True).sort_values("nominal_time").reset_index(drop=True)
+
+
 def himawari_process(cfg: Config, day: date) -> pd.DataFrame:
     from stormcast.process.himawari_grid import process_timestep, satpy_tmp_dir
 
@@ -77,6 +94,7 @@ def himawari_process(cfg: Config, day: date) -> pd.DataFrame:
     t0 = time.perf_counter()
     df = pd.DataFrame(_run_pool(process_timestep, jobs, cfg.processing.workers))
     log.info("himawari %s: %d timesteps in %.1fs", day, len(df), time.perf_counter() - t0)
+    df = _keep_earlier_ok_frames(catalog.read_table(cfg.paths.catalog, T_HIMAWARI_FRAMES, [day]), df)
     catalog.write_partition(df, cfg.paths.catalog, T_HIMAWARI_FRAMES, day)
     if not cfg.himawari.keep_raw:
         # also drops files of failed/incomplete timesteps, so a bad day can never fill the disk

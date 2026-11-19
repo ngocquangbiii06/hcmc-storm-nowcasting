@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import warnings
+
 import numpy as np
 import pandas as pd
 import torch
@@ -34,7 +36,15 @@ def band_stats(
     rng = np.random.default_rng(seed)
     sample = np.sort(rng.choice(indices, size=min(max_frames, len(indices)), replace=False))
     bt = ds["bt"].isel(time=sample).values  # (n, band, y, x)
-    return np.nanmean(bt, axis=(0, 2, 3)), np.nanstd(bt, axis=(0, 2, 3))
+    with np.errstate(all="ignore"), warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)
+        mean, std = np.nanmean(bt, axis=(0, 2, 3)), np.nanstd(bt, axis=(0, 2, 3))
+    empty = ~np.isfinite(mean)
+    if empty.any():
+        bands = [str(b) for b in ds["band"].values] if "band" in ds.coords else list(range(len(mean)))
+        raise ValueError(f"No finite training pixels for band(s): {[bands[i] for i in np.flatnonzero(empty)]}")
+    # A constant band has no spread to divide by; unit scale keeps (x - mean) finite and small.
+    return mean, np.where(std > 0, std, 1.0).astype(std.dtype)
 
 
 class SatToRadarDataset(Dataset):

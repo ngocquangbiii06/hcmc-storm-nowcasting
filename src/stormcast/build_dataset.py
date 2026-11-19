@@ -26,17 +26,28 @@ TIME_ENCODING = {"units": "seconds since 2000-01-01", "dtype": "int64"}
 TIME_CHUNK = 16
 
 
-def _load_stack(cfg: Config, paths, var: str, shape: tuple[int, ...]) -> np.ndarray:
+def _load_stack(
+    cfg: Config, paths, var: str, shape: tuple[int, ...], bands: tuple[str, ...] | None = None
+) -> np.ndarray:
+    """Stack `var` from silver files; with `bands`, select by band name so a reordered config cannot
+    relabel one band's pixels as another's."""
     out = np.empty((len(paths), *shape), dtype="float32")
     for i, p in enumerate(paths):
         with xr.open_dataset(resolve(p, cfg.paths.root)) as ds:
-            out[i] = ds[var].values
+            data = ds[var]
+            # Files written without a band coordinate (older silver) keep their positional meaning.
+            if bands is not None and "band" in ds.coords:
+                stored = [str(b) for b in ds["band"].values]
+                if sorted(stored) != sorted(bands):
+                    raise ValueError(f"{p}: silver bands {stored} do not match the configured bands {list(bands)}")
+                data = data.sel(band=list(bands))
+            out[i] = data.values
     return out
 
 
 def _sat_batch(cfg: Config, frames: pd.DataFrame) -> xr.Dataset:
     n, size = len(cfg.himawari.bands), cfg.grid.size
-    bt = _load_stack(cfg, frames["silver_path"], "bt", (n, size, size))
+    bt = _load_stack(cfg, frames["silver_path"], "bt", (n, size, size), tuple(cfg.himawari.bands))
     x, y = axis_centers(cfg.grid)
     return xr.Dataset(
         {"bt": (("time", "band", "y", "x"), bt, {"units": "K"})},
@@ -52,7 +63,7 @@ def _sat_batch(cfg: Config, frames: pd.DataFrame) -> xr.Dataset:
 
 def _pair_batch(cfg: Config, pairs: pd.DataFrame) -> xr.Dataset:
     n, size = len(cfg.himawari.bands), cfg.grid.size
-    bt = _load_stack(cfg, pairs["sat_path"], "bt", (n, size, size))
+    bt = _load_stack(cfg, pairs["sat_path"], "bt", (n, size, size), tuple(cfg.himawari.bands))
     dbz = _load_stack(cfg, pairs["radar_path"], "dbz", (size, size))
     x, y = axis_centers(cfg.grid)
     return xr.Dataset(
@@ -77,12 +88,41 @@ def _daily(df: pd.DataFrame, time_col: str) -> Iterator[tuple[object, pd.DataFra
 
 
 def _write(cfg: Config, out: Path, batches: Iterator[tuple[object, xr.Dataset]], title: str) -> Path:
-    """Rebuild the store from scratch, appending one day at a time to bound memory."""
-    if out.exists():
-        shutil.rmtree(out)
+    """Rebuild the store from scratch, appending one day at a time to bound memory.
+
+    The new store is written next to the old one and swapped in only when complete, so a failed
+    rebuild (a missing silver file, a full disk) leaves the previous store usable.
+    """
     out.parent.mkdir(parents=True, exist_ok=True)
+    building = out.with_name(out.name + ".building")
+    if building.exists():
+        shutil.rmtree(building)
+    try:
+        _write_new(cfg, building, batches, title)
+    except BaseException:
+        shutil.rmtree(building, ignore_errors=True)
+        raise
+    retired = out.with_name(out.name + ".retired")
+    if retired.exists():
+        shutil.rmtree(retired)
+    if out.exists():
+        out.replace(retired)
+    building.replace(out)
+    shutil.rmtree(retired, ignore_errors=True)
+    return out
+
+
+def _millisecond_times(ds: xr.Dataset) -> xr.Dataset:
+    """Pin every datetime coordinate to one resolution so appended days encode in the same unit."""
+    return ds.assign_coords(
+        {n: c.astype("datetime64[ms]") for n, c in ds.coords.items() if np.issubdtype(c.dtype, np.datetime64)}
+    )
+
+
+def _write_new(cfg: Config, out: Path, batches: Iterator[tuple[object, xr.Dataset]], title: str) -> Path:
     first = True
     for day, ds in batches:
+        ds = _millisecond_times(ds)
         if first:
             lons, lats = lonlats(cfg.grid)
             ds = ds.assign_coords(lon=(("y", "x"), lons), lat=(("y", "x"), lats))
