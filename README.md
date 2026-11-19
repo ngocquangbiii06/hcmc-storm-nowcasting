@@ -85,17 +85,36 @@ The command uses the test split by default and requires `--overwrite` to replace
 
 ## Quickstart
 
+Run commands from the repository root. For a fresh environment with package access, create and activate
+the environment and install the project extras. If you already have a provisioned Windows `.venv`, skip
+the installation and use the PowerShell commands in [Verified commands](#verified-commands).
+
 ```bash
 mamba env create -f environment.yml && conda activate stormcast
 pip install -e ".[dev,orchestration,ml]"
-pytest
+```
 
+The test suite and segment selection can run offline in an installed environment.
+
+```bash
+pytest
 stormcast segments                                                   # -> [4, 5]
+```
+
+The download step needs access to NOAA's S3 bucket. The subsequent steps use the downloaded files and
+the satellite dataset built from them.
+
+```bash
 stormcast himawari-download --start 2025-08-01 --end 2025-08-01
 stormcast himawari-process  --start 2025-08-01 --end 2025-08-01
 stormcast build-sat && stormcast report
 python -m stormcast.ml.train_nowcast
+```
 
+The Dagster UI requires both `dagster` and `dagster-webserver`, which are included in the `orchestration`
+extra. You can validate the asset definitions offline with the Python command in [Verified commands](#verified-commands).
+
+```bash
 dagster dev -f src/stormcast/orchestration/dagster_defs.py           # UI with lineage + backfills
 ```
 
@@ -197,3 +216,27 @@ tests/                         unit + integration tests (incl. synthetic radar a
 ## Tech stack
 
 Python · SatPy / pyresample · Py-ART · xarray · Zarr · Dask · boto3 · Parquet / DuckDB · Dagster · Docker · GitHub Actions · PyTorch · OpenCV · MLflow · Google Colab
+
+## Verified commands
+
+Checked offline on 2026-11-19 from the repository root on Windows PowerShell with an existing `.venv`.
+The report marks its sections as having no data when the catalog is absent. Use fresh output paths
+or `--overwrite` when rerunning the benchmarks. See the [verification log](docs/README_VERIFICATION.md).
+
+```powershell
+$env:PYTHONUTF8 = '1'
+.venv/Scripts/python.exe -m pytest --basetemp=.venv/pt-docs
+.venv/Scripts/stormcast.exe segments
+.venv/Scripts/stormcast.exe --help
+.venv/Scripts/stormcast.exe report
+.venv/Scripts/python.exe -m stormcast.ml.compare_runs --help
+.venv/Scripts/python.exe -m stormcast.ml.showcase --help
+.venv/Scripts/python.exe -m stormcast.serve --help
+.venv/Scripts/python.exe scripts/package_for_colab.py
+.venv/Scripts/python.exe -c "from dagster import Definitions; from stormcast.orchestration.dagster_defs import defs; Definitions.validate_loadable(defs)"
+.venv/Scripts/python.exe scripts/bench_serve.py --grid 16 --runs 2 --warmup 1 --out .venv/readme-serving-smoke.json
+.venv/Scripts/python.exe scripts/bench_serve.py --out .venv/readme-serving-default.json
+.venv/Scripts/ruff.exe check .
+.venv/Scripts/ruff.exe format --check src tests scripts
+git diff --check
+```
