@@ -20,7 +20,8 @@ def check_frame(
     """
     arr = np.asarray(arr, dtype="float64")
     finite = np.isfinite(arr)
-    nan_fraction = 1.0 - finite.mean() if arr.size else 1.0
+    # Count NaNs as integers: 1 - finite.mean() gives 0.05000000000000004 for exactly 5 of 100.
+    nan_fraction = (arr.size - int(finite.sum())) / arr.size if arr.size else 1.0
     result = {
         "nan_fraction": float(nan_fraction),
         "vmin": float(arr[finite].min()) if finite.any() else np.nan,
@@ -56,7 +57,10 @@ def missing_timesteps(times: pd.Series, start: str, end: str, freq_minutes: int)
         pd.Timestamp(end) + pd.Timedelta(days=1) - pd.Timedelta(minutes=freq_minutes),
         freq=f"{freq_minutes}min",
     )
-    present = pd.DatetimeIndex(pd.to_datetime(times)).floor(f"{freq_minutes}min")
+    present = pd.DatetimeIndex(pd.to_datetime(times))
+    if present.tz is not None:
+        present = present.tz_convert("UTC").tz_localize(None)  # catalog times are UTC, naive
+    present = present.floor(f"{freq_minutes}min")
     return expected.difference(present)
 
 

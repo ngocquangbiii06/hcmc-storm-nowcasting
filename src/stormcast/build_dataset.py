@@ -137,8 +137,11 @@ def _write_new(cfg: Config, out: Path, batches: Iterator[tuple[object, xr.Datase
             encoding = {name: TIME_ENCODING for name, c in ds.coords.items() if np.issubdtype(c.dtype, np.datetime64)}
             encoding |= {name: {"chunks": (TIME_CHUNK, *v.shape[1:])} for name, v in ds.data_vars.items()}
             ds.to_zarr(out, mode="w", encoding=encoding, zarr_format=2)
+            attrs = dict(ds.attrs)
             first = False
         else:
+            # An append rewrites the root attributes from the appended dataset; keep the grid's.
+            ds.attrs.update(attrs)
             ds.to_zarr(out, append_dim="time")
         log.info("gold: wrote %s (%d frames)", day, ds.sizes["time"])
     if first:

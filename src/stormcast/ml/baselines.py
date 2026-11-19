@@ -52,6 +52,9 @@ def optical_flow_forecast(
     """
     import cv2
 
+    # float16 inputs (preloaded stores) overflow in nanmean's sum; compute in float32.
+    prev, last = np.asarray(prev, dtype="float32"), np.asarray(last, dtype="float32")
+
     def to_u8(a: np.ndarray) -> np.ndarray:
         scaled = (np.nan_to_num(a, nan=vmax) - vmin) / (vmax - vmin) * 255
         return np.clip(scaled, 0, 255).astype(np.uint8)

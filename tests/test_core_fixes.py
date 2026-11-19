@@ -99,3 +99,63 @@ def test_failed_reprocessing_does_not_erase_earlier_silver_rows(offline_config, 
     pipeline.himawari_process(cfg, day)
     kept = catalog.read_table(cfg.paths.catalog, pipeline.T_HIMAWARI_FRAMES, [day])
     assert list(kept["status"]) == ["ok"] and list(kept["silver_path"]) == ["valid.nc"]
+
+
+def test_pair_frames_accepts_equal_instants_in_different_timezone_representations():
+    from stormcast.align import pair_frames
+
+    sat = pd.DataFrame(
+        {
+            "nominal_time": [pd.Timestamp("2025-08-01 08:00")],
+            "obs_time": [pd.Timestamp("2025-08-01 08:04")],  # UTC, naive by the store's convention
+            "silver_path": ["sat.nc"],
+        }
+    )
+    radar = pd.DataFrame({"scan_time": [pd.Timestamp("2025-08-01T15:04:00+07:00")], "silver_path": ["radar.nc"]})
+    pairs = pair_frames(sat, radar, 5)
+    assert len(pairs) == 1 and pairs["dt_seconds"].iloc[0] == 0
+
+
+def test_missing_timesteps_understands_utc_aware_timestamps():
+    from stormcast.quality import missing_timesteps
+
+    times = pd.Series(pd.date_range("2025-08-01", periods=144, freq="10min", tz="UTC"))
+    assert len(missing_timesteps(times, "2025-08-01", "2025-08-01", 10)) == 0
+    assert len(missing_timesteps(times.iloc[1:], "2025-08-01", "2025-08-01", 10)) == 1
+
+
+def test_frame_qc_accepts_a_nan_fraction_exactly_at_the_limit():
+    from stormcast.quality import check_frame as qc_frame
+
+    values = np.linspace(240, 250, 100)
+    values[:5] = np.nan
+    assert qc_frame(values.reshape(10, 10), (180, 330), max_nan_fraction=0.05)["status"] == "ok"
+    values[5] = np.nan
+    assert "too_many_nan" in qc_frame(values.reshape(10, 10), (180, 330), max_nan_fraction=0.05)["issues"]
+
+
+def test_optical_flow_fill_value_does_not_overflow_in_float16():
+    pytest.importorskip("cv2")
+    from stormcast.ml.baselines import optical_flow_forecast
+
+    last = np.full((256, 256), 250, dtype="float16")
+    last[127, 127] = np.nan
+    forecast = optical_flow_forecast(last.copy(), last.copy(), lead_steps=2)
+    assert np.isfinite(forecast).all()
+    assert np.allclose(forecast, 250.0)
+
+
+def test_duplicate_frame_times_are_rejected_instead_of_silently_remapped():
+    from stormcast.ml.nowcast import window_indices
+
+    times = pd.to_datetime(["2025-08-01 00:00", "2025-08-01 00:10", "2025-08-01 00:10", "2025-08-01 00:20"])
+    with pytest.raises(ValueError, match="duplicate"):
+        window_indices(times.values, "2025-08-01", "2025-08-01", 2, 1)
+
+
+def test_appended_store_keeps_its_grid_attributes(offline_config, tmp_path):
+    cfg = offline_config
+    frames = _frames(cfg, tmp_path, [pd.Timestamp("2025-08-01 00:00"), pd.Timestamp("2025-08-02 00:00")])
+    out = build_dataset.build_sat_zarr(cfg, frames, tmp_path / "sat.zarr")
+    attrs = xr.open_zarr(out).attrs
+    assert {"title", "grid_projection", "grid_resolution_m", "row_order"} <= set(attrs)

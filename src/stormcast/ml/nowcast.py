@@ -20,6 +20,8 @@ def window_indices(times: np.ndarray, start: str, end: str, input_steps: int, le
     target from being a validation input. Windows crossing a missing frame are dropped.
     """
     t = pd.DatetimeIndex(times)
+    if t.has_duplicates:
+        raise ValueError(f"duplicate frame times in the store: {list(t[t.duplicated()][:3])}")
     available = set(t)
     lo, hi = pd.Timestamp(start), pd.Timestamp(end) + pd.Timedelta(days=1)
     offsets = range(-(input_steps - 1), lead_steps + 1)
@@ -67,6 +69,8 @@ class SatNowcastDataset(Dataset):
         self.ds = xr.open_zarr(zarr_path)
         self.bt = bt
         self.times = pd.DatetimeIndex(self.ds["time"].values)
+        if self.times.has_duplicates:
+            raise ValueError("duplicate frame times in the store; rebuild it with unique times")
         self.pos = {t: i for i, t in enumerate(self.times)}
         self.indices = indices
         self.mean = mean.astype("float32")[:, None, None]
