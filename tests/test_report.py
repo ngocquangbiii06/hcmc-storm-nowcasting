@@ -41,7 +41,7 @@ def test_report_aggregates_catalog_in_configured_period(offline_config):
 
     markdown = build_report(cfg).read_text(encoding="utf-8")
 
-    assert "Raw files: 2 (1.50 GB downloaded, segments [4, 5] only)" in markdown
+    assert "Raw files: 2 (1.50 GB on disk, segments [4, 5] only)" in markdown
     assert "| ok | 2 | 50.0% |" in markdown
     assert "| bad | 1 | 25.0% |" in markdown
     assert "| unknown | 1 | 25.0% |" in markdown

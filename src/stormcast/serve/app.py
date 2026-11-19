@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
 from io import BytesIO
@@ -40,6 +41,8 @@ class _ForecastRun:
     @torch.inference_mode()
     def predict(self, time: str) -> tuple[pd.Timestamp, np.ndarray, np.ndarray]:
         try:
+            if re.search(r"[.,]\d{10,}", time):
+                raise ValueError("sub-nanosecond precision")
             issued_at = pd.to_datetime(time, format="ISO8601", utc=True)
             if pd.isna(issued_at):
                 raise ValueError("empty timestamp")

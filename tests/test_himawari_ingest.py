@@ -80,7 +80,8 @@ def test_download_day_reuses_cached_file_and_cleans_partial_failure(offline_conf
     def download_file(bucket, key, filename):
         assert bucket == cfg.himawari.bucket
         name = key.rsplit("/", 1)[-1]
-        assert Path(filename) == raw_dir / f"{name}.part"
+        assert Path(filename).parent == raw_dir
+        assert Path(filename).name.startswith(f"{name}.") and Path(filename).suffix == ".part"
         Path(filename).write_bytes(b"new")
         if key == keys[2]:
             raise OSError("offline fixture failure")

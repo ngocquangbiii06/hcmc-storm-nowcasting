@@ -10,6 +10,7 @@ import re
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from pathlib import Path
+from uuid import uuid4
 
 import pandas as pd
 
@@ -71,7 +72,7 @@ def _download_one(client, bucket: str, key: str, dest: Path, size: int) -> str:
     if dest.exists() and dest.stat().st_size == size:
         return "cached"
     dest.parent.mkdir(parents=True, exist_ok=True)
-    tmp = dest.with_suffix(dest.suffix + ".part")
+    tmp = dest.with_name(f"{dest.name}.{uuid4().hex}.part")
     try:
         client.download_file(bucket, key, str(tmp))
         tmp.replace(dest)

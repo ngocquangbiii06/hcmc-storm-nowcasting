@@ -7,6 +7,8 @@ import logging
 import sys
 from dataclasses import replace
 
+import pandas as pd
+
 from stormcast import pipeline
 from stormcast.config import load_config
 
@@ -45,7 +47,19 @@ def main(argv: list[str] | None = None) -> int:
     cfg = load_config(args.config)
 
     if args.step in DAILY_STEPS:
-        period = replace(cfg.period, start=args.start or cfg.period.start, end=args.end or cfg.period.end)
+        period = replace(
+            cfg.period,
+            start=cfg.period.start if args.start is None else args.start,
+            end=cfg.period.end if args.end is None else args.end,
+        )
+        try:
+            first, last = pd.Timestamp(period.start), pd.Timestamp(period.end)
+        except (ValueError, TypeError):
+            parser.error(f"--start/--end must be dates, got {period.start!r} / {period.end!r}")
+        if pd.isna(first) or pd.isna(last):
+            parser.error("--start/--end must not be empty")
+        if first > last:
+            parser.error(f"--start {period.start} is after --end {period.end}")
         for day in period.days():
             DAILY_STEPS[args.step](cfg, day)
     elif args.step == "radar-index":

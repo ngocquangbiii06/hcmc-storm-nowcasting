@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import re
 import shutil
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pandas as pd
@@ -14,7 +14,7 @@ from stormcast.config import RadarConfig
 
 log = logging.getLogger(__name__)
 
-SKIP_SUFFIXES = {".txt", ".md", ".json", ".csv", ".xml", ".log", ".zip", ".tar", ".gz", ".rar", ".7z"}
+SKIP_SUFFIXES = {".txt", ".md", ".json", ".csv", ".xml", ".log", ".zip", ".tar", ".tgz", ".rar", ".7z"}
 
 
 def extract_archive(archive: Path, dest: Path) -> None:
@@ -33,6 +33,8 @@ def time_from_filename(name: str, cfg: RadarConfig) -> datetime | None:
         local = datetime.strptime(m.group(1), cfg.filename_time_format)
     except ValueError:
         return None
+    if local.tzinfo is not None:  # the name carries its own offset (%z): it already says which UTC
+        return local.astimezone(timezone.utc).replace(tzinfo=None)
     return local - timedelta(hours=cfg.filename_utc_offset_hours)
 
 
@@ -50,7 +52,7 @@ def index_radar_files(cfg: RadarConfig, raw_dir: Path | None = None) -> pd.DataF
     raw_dir = Path(raw_dir or cfg.raw_dir)
     rows = []
     for path in sorted(p for p in raw_dir.rglob("*") if p.is_file()):
-        if path.suffix.lower() in SKIP_SUFFIXES:
+        if path.suffix.lower() in SKIP_SUFFIXES or path.name.lower().endswith(".tar.gz"):
             continue
         scan_time, source, status = time_from_filename(path.name, cfg), "filename", "ok"
         if scan_time is None:

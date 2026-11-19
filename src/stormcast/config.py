@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field, fields
 from datetime import date
 from pathlib import Path
@@ -174,7 +175,10 @@ def validate_config(cfg: Config) -> Config:
     except (ValueError, TypeError):
         need(False, f"period: start/end must be dates, got {cfg.period.start!r} / {cfg.period.end!r}")
     need(cfg.grid.size > 0, f"grid.size must be positive, got {cfg.grid.size}")
-    need(cfg.grid.resolution_m > 0, f"grid.resolution_m must be positive, got {cfg.grid.resolution_m}")
+    need(
+        math.isfinite(cfg.grid.resolution_m) and cfg.grid.resolution_m > 0,
+        f"grid.resolution_m must be a finite positive number, got {cfg.grid.resolution_m}",
+    )
     need(
         0 <= cfg.quality.max_nan_fraction <= 1,
         f"quality.max_nan_fraction must be in [0, 1], got {cfg.quality.max_nan_fraction}",
@@ -187,7 +191,19 @@ def validate_config(cfg: Config) -> Config:
         cfg.align.tolerance_minutes >= 0,
         f"align.tolerance_minutes must not be negative, got {cfg.align.tolerance_minutes}",
     )
-    need(len(cfg.himawari.bands) > 0, "himawari.bands must list at least one band")
+    bands = cfg.himawari.bands
+    need(
+        isinstance(bands, tuple) and len(bands) > 0 and all(isinstance(b, str) for b in bands),
+        f"himawari.bands must be a list of band names such as [B13], got {bands!r}",
+    )
+    need(
+        cfg.himawari.download_workers >= 1,
+        f"himawari.download_workers must be at least 1, got {cfg.himawari.download_workers}",
+    )
+    need(
+        all(math.isfinite(t) for t in cfg.ml.bt_thresholds_k),
+        f"ml.bt_thresholds_k must be finite numbers, got {list(cfg.ml.bt_thresholds_k)}",
+    )
     for name in ("input_steps", "lead_steps", "batch_size", "epochs"):
         need(getattr(cfg.ml, name) >= 1, f"ml.{name} must be at least 1, got {getattr(cfg.ml, name)}")
     need(cfg.ml.lr > 0, f"ml.lr must be positive, got {cfg.ml.lr}")

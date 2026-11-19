@@ -215,3 +215,10 @@ def test_cli_defaults_to_loopback(run, monkeypatch):
     main(["--config", str(config), "--run-dir", str(run_dir)])
 
     assert calls == [("127.0.0.1", 8100)]
+
+
+def test_forecast_rejects_sub_nanosecond_offsets(client):
+    assert client.get("/v1/forecast", params={"time": ISSUED + ":00Z"}).status_code == 200
+    for time in (ISSUED + ":00.0000000001Z", ISSUED + ":00.000000000100Z"):
+        response = client.get("/v1/forecast", params={"time": time})
+        assert response.status_code == 422, time

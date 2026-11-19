@@ -10,11 +10,13 @@ import os
 from datetime import date
 
 from dagster import (
+    AssetDep,
     AssetExecutionContext,
     DailyPartitionsDefinition,
     Definitions,
     MaterializeResult,
     MetadataValue,
+    TimeWindowPartitionMapping,
     asset,
 )
 
@@ -56,7 +58,15 @@ def radar_frames(context: AssetExecutionContext) -> MaterializeResult:
     return _summary(pipeline.radar_process(load_config(CONFIG_PATH), _day(context)))
 
 
-@asset(partitions_def=daily, deps=[himawari_frames, radar_frames], group_name="gold")
+# align() pairs a day's satellite frames with radar scans from the day before and after.
+_NEIGHBOUR_DAYS = TimeWindowPartitionMapping(start_offset=-1, end_offset=1)
+
+
+@asset(
+    partitions_def=daily,
+    deps=[himawari_frames, AssetDep(radar_frames, partition_mapping=_NEIGHBOUR_DAYS)],
+    group_name="gold",
+)
 def pairs(context: AssetExecutionContext) -> MaterializeResult:
     return _summary(pipeline.align(load_config(CONFIG_PATH), _day(context)))
 

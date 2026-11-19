@@ -33,15 +33,17 @@ def build_report(cfg: Config) -> Path:
 
     out.append("## Himawari-9\n")
     if not raw.empty:
+        on_disk = raw if "status" not in raw else raw[raw["status"].isin(["downloaded", "cached"])]
         out.append(
-            f"- Raw files: {len(raw)} ({raw['size_bytes'].sum() / 1e9:.2f} GB downloaded, "
+            f"- Raw files: {len(raw)} "
+            f"({on_disk['size_bytes'].sum() / 1e9:.2f} GB on disk, "
             f"segments {sorted(raw['segment'].unique().tolist())} only)\n"
         )
     out.append(_status_table(sat))
     if not sat.empty:
         freq = cfg.quality.himawari_freq_minutes
         missing = missing_timesteps(sat["nominal_time"], cfg.period.start, cfg.period.end, freq)
-        out.append(f"\n- Missing 10-min timesteps: {len(missing)}\n")
+        out.append(f"\n- Missing {freq}-min timesteps: {len(missing)}\n")
         ok = sat[sat["status"] == "ok"]
         if not ok.empty:
             offset = (pd.to_datetime(ok["obs_time"]) - pd.to_datetime(ok["nominal_time"])).dt.total_seconds() / 60

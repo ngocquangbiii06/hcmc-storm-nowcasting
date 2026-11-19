@@ -28,3 +28,19 @@ Fixes have a regression test in `tests/test_core_fixes.py`.
 | 4 | P1 | The legacy `sat_to_radar` path can share frames/labels across a split boundary at midnight | The satellite nowcasting path (`ml/nowcast.py`) already keeps whole windows inside one split. The radar path needs radar data that this repository does not have, so it cannot be verified here |
 | 6 | P1 | Passing a validity mask changes how CSI/POD/FAR treat NaN/Inf forecasts | Radar path only (`ml/train.py`); same reason as above |
 | 14 | P2 | Cleaning the SatPy temp directory after one day can delete another concurrent day's extracted files | Only matters when partitions run concurrently with the same config; use one worker per config or per-day temp directories if parallel partitions are introduced |
+
+## Round 3 (20/11/2026) — ingest, process, config, CLI, serve
+
+Codex read the modules not covered before (read-only); Claude re-ran every script. Fixed, each with a regression test in `tests/test_core_fixes_round3.py` (+ `tests/test_serve.py`):
+
+- Sub-second radar volumes shared one silver file (`radar_YYYYMMDD_HHMMSS.nc`) and the second took the first's CAPPI — names now carry the microseconds when non-zero.
+- Parquet partitions, radar silver files and Himawari downloads used one fixed temp name, so concurrent writers could publish each other's bytes or delete each other's file — temp names are now unique per call.
+- `.gz` volumes (readable by Py-ART) were skipped by the radar index; only `.tar.gz` archives are skipped now.
+- A `%z` filename timestamp was treated as local time and then crashed the index when mixed with header times — it is normalised to naive UTC.
+- Dagster `pairs` only depended on the same day of `radar_frames` although `align` reads the neighbouring days — now `TimeWindowPartitionMapping(-1, +1)`.
+- CLI accepted `--start > --end` and `--start ""` (silently the default) — both rejected.
+- Config accepted `himawari.bands: B13` (a string), `download_workers: 0`, `grid.resolution_m: .inf`, NaN `ml.bt_thresholds_k` — all rejected with the key name.
+- Report counted failed downloads in "GB downloaded" and labelled the cadence "10-min" for a 15-min schedule.
+- `/v1/forecast` accepted sub-nanosecond offsets by truncating them — now 422.
+
+Not changed: concurrent writers of the same day partition still follow last-writer-wins (documented behaviour of `write_partition`).

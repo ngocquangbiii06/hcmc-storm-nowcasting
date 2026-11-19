@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from datetime import date
 from pathlib import Path
+from uuid import uuid4
 
 import pandas as pd
 
@@ -20,9 +21,13 @@ def write_partition(df: pd.DataFrame, catalog_root: Path, table: str, day: date 
     """Overwrite one day of a table (idempotent: re-running a day replaces it)."""
     path = partition_path(catalog_root, table, day)
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    df.to_parquet(tmp, index=False)
-    tmp.replace(path)
+    # A private temp name per call: concurrent writers must not publish each other's bytes.
+    tmp = path.with_name(f".{path.name}.{uuid4().hex}.tmp")
+    try:
+        df.to_parquet(tmp, index=False)
+        tmp.replace(path)
+    finally:
+        tmp.unlink(missing_ok=True)
     return path
 
 

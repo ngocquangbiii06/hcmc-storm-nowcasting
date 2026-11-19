@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
+from uuid import uuid4
 
 import numpy as np
 import pandas as pd
@@ -79,7 +80,9 @@ def radar_to_cappi(radar, cfg: Config) -> np.ndarray:
 
 
 def silver_path(cfg: Config, scan_time: pd.Timestamp) -> Path:
-    return cfg.paths.silver / "radar" / f"{scan_time:%Y-%m-%d}" / f"radar_{scan_time:%Y%m%d_%H%M%S}.nc"
+    # Keep sub-second scan times distinct so two volumes never share (and reuse) one silver file.
+    fraction = f"_{scan_time:%f}" if scan_time.microsecond else ""
+    return cfg.paths.silver / "radar" / f"{scan_time:%Y-%m-%d}" / f"radar_{scan_time:%Y%m%d_%H%M%S}{fraction}.nc"
 
 
 def process_file(cfg: Config, path: str, scan_time: pd.Timestamp) -> dict:
@@ -106,8 +109,12 @@ def process_file(cfg: Config, path: str, scan_time: pd.Timestamp) -> dict:
                 },
             )
             out.parent.mkdir(parents=True, exist_ok=True)
-            ds.to_netcdf(out.with_suffix(".tmp"), encoding={"dbz": {"zlib": True, "complevel": 4}})
-            out.with_suffix(".tmp").replace(out)
+            tmp = out.with_name(f".{out.name}.{uuid4().hex}.tmp")
+            try:
+                ds.to_netcdf(tmp, encoding={"dbz": {"zlib": True, "complevel": 4}})
+                tmp.replace(out)
+            finally:
+                tmp.unlink(missing_ok=True)
         record.update(check_frame(arr, cfg.quality.dbz_range, cfg.quality.max_nan_fraction, check_flat=False))
     except Exception as exc:  # noqa: BLE001 - one bad volume must not stop the month
         log.warning("radar %s failed: %s", path, exc)
