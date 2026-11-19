@@ -108,6 +108,20 @@ def test_showcase_rejects_incomplete_window(tmp_path, showcase_run):
     assert not out.exists()
 
 
+def test_showcase_rejects_mismatched_saved_band_order(tmp_path, showcase_run):
+    config, run = showcase_run
+    bands = yaml.safe_load(config.read_text(encoding="utf-8"))["himawari"]["bands"]
+    saved = {"bands": bands[::-1], "band_mean": [280] * len(bands), "band_std": [20] * len(bands)}
+    (run / "metrics.json").write_text(json.dumps(saved), encoding="utf-8")
+    out = tmp_path / "showcase.png"
+
+    result = _showcase(config, run, TEST_TIME, out)
+
+    assert result.returncode == 2, result.stderr
+    assert "Zarr bands do not match the run" in result.stderr
+    assert not out.exists()
+
+
 def test_showcase_uses_saved_band_statistics(tmp_path):
     saved = {"band_mean": [251.5, 235.0], "band_std": [13.0, 21.5]}
     (tmp_path / "metrics.json").write_text(json.dumps(saved), encoding="utf-8")

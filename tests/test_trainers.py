@@ -15,7 +15,7 @@ from stormcast.ml.baselines import persistence
 
 torch = pytest.importorskip("torch")
 
-from stormcast.ml import train, train_nowcast  # noqa: E402
+from stormcast.ml import train, train_nowcast, training  # noqa: E402
 
 
 @pytest.fixture
@@ -68,6 +68,42 @@ def assert_run_metadata(metrics, cfg, metrics_path, windows, task, max_train_bat
     assert load_config(metrics_path.with_name("config.yaml")) == replace(
         cfg, ml=replace(cfg.ml, task=task, epochs=1, max_train_batches=max_train_batches)
     )
+
+
+def test_start_run_accepts_seed_above_numpy_legacy_limit(offline_config, tmp_path):
+    seed = 2**32
+    cfg = replace(offline_config, ml=replace(offline_config.ml, seed=seed, output_dir=str(tmp_path)))
+    random_state, numpy_state = random.getstate(), np.random.get_state()
+    try:
+        with torch.random.fork_rng(devices=[]):
+            run = training.start_run(cfg)
+            assert random.random() == random.Random(seed).random()
+            assert np.random.random() == np.random.RandomState(0).random_sample()
+            assert torch.initial_seed() == seed
+    finally:
+        random.setstate(random_state)
+        np.random.set_state(numpy_state)
+
+    assert load_config(run / "config.yaml").ml.seed == seed
+
+
+def test_git_commit_only_reports_the_source_checkout(tmp_path, monkeypatch):
+    module_path = "stormcast/ml/training.py"
+    sha = "a" * 40
+
+    def rev_parse(command, **kwargs):
+        values = {"--show-toplevel": tmp_path.as_posix(), "HEAD": sha}
+        return Mock(stdout="\n".join(values[arg] for arg in command[2:]) + "\n")
+
+    monkeypatch.setattr(training.subprocess, "run", rev_parse)
+    monkeypatch.setattr(training, "__file__", str(tmp_path / ".venv/Lib/site-packages" / module_path))
+    assert training.git_commit() is None
+
+    monkeypatch.setattr(training, "__file__", str(tmp_path / "vendor/src" / module_path))
+    assert training.git_commit() is None
+
+    monkeypatch.setattr(training, "__file__", str(tmp_path / "src" / module_path))
+    assert training.git_commit() == sha
 
 
 def test_weighted_mse_weights_heavy_echoes_and_masks_invalid_pixels():

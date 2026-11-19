@@ -60,7 +60,8 @@ class _ForecastRun:
         if self.cfg.preload:
             raw = raw.astype("float16")
         inputs = raw.astype("float32")
-        sample = normalize_inputs(inputs, self.mean, self.std, self.band)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            sample = normalize_inputs(inputs, self.mean, self.std, self.band)
         batch = {key: value.unsqueeze(0) for key, value in sample.items()}
         predicted = forward(self.model, batch, DEVICE)[0].numpy()
         predicted = predicted * float(self.std[self.band, 0, 0]) + float(self.mean[self.band, 0, 0])
@@ -149,11 +150,13 @@ def create_app(config_path: str | Path, run_dir: str | Path) -> FastAPI:
             if ("band_mean" not in metrics or "band_std" not in metrics) and "train" not in cfg.split:
                 raise ValueError("Run needs saved band statistics or ml.split.train in the config to recompute them")
             stats_cfg = replace(cfg, seed=seed) if seed is not None else cfg
-            mean, std = (array.astype("float32") for array in resolve_band_stats(ds, stats_cfg, metrics))
+            raw_mean, raw_std = resolve_band_stats(ds, stats_cfg, metrics)
+            raw_std = raw_std.astype("float64", copy=False)
+            mean, std = raw_mean.astype("float32"), raw_std.astype("float32")
             if mean.shape != (len(bands),) or std.shape != mean.shape:
                 raise ValueError("Expected one band mean and standard deviation per Zarr band")
-            if not np.isfinite(mean).all() or not np.isfinite(std).all() or np.any(std <= 0):
-                raise ValueError("Band statistics require finite means and positive finite standard deviations")
+            if not np.isfinite(mean).all() or not np.isfinite(std).all() or np.any(raw_std < 0):
+                raise ValueError("Band statistics require finite means and nonnegative finite standard deviations")
 
             model = UNet(len(bands) * cfg.input_steps, cfg.lead_steps, base=cfg.base_channels, sigmoid_output=False)
             model.load_state_dict(torch.load(checkpoint, map_location=DEVICE, weights_only=True))

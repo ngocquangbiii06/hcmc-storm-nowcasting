@@ -8,6 +8,7 @@ import pandas as pd
 import pytest
 import xarray as xr
 import yaml
+import zarr
 
 pytest.importorskip("fastapi")
 pytest.importorskip("httpx")
@@ -142,6 +143,23 @@ def test_forecast_uses_checkpoint_and_last_input(client, run):
             assert all(0 <= value <= 1 for value in stats["cold_fraction"].values())
 
 
+def test_forecast_accepts_constant_target_band(run):
+    config, run_dir, store, _ = run
+    zarr.open_group(store, mode="r+")["bt"][:, 1] = 230.0
+    metrics = {"band_mean": [270, 230], "band_std": [10, 0.0]}
+    (run_dir / "metrics.json").write_text(json.dumps(metrics), encoding="utf-8")
+
+    with TestClient(create_app(config, run_dir)) as client:
+        response = client.get("/v1/forecast", params={"time": ISSUED})
+
+    assert response.status_code == 200
+    leads = response.json()["leads"]
+    assert len(leads) == 2
+    for lead in leads:
+        assert lead["min_bt_k"] == 230.0
+        assert lead["cold_fraction"]["235"] == 1.0
+
+
 @pytest.mark.parametrize(
     ("time", "reason"),
     [
@@ -185,11 +203,15 @@ def test_missing_artifact_fails_at_startup(run, missing):
 
 
 def test_cli_defaults_to_loopback(run, monkeypatch):
+    calls = []
+
     def check_server(app, *, host, port):
-        assert (host, port) == ("127.0.0.1", 8100)
+        calls.append((host, port))
         with TestClient(app) as client:
             assert client.get("/healthz").status_code == 200
 
     config, run_dir, _, _ = run
     monkeypatch.setattr(uvicorn, "run", check_server)
     main(["--config", str(config), "--run-dir", str(run_dir)])
+
+    assert calls == [("127.0.0.1", 8100)]

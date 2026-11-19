@@ -5,10 +5,15 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import re
+from collections import Counter
+from contextlib import ExitStack
 from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
+from shutil import copy2
+from tempfile import NamedTemporaryFile, TemporaryDirectory
 
 import yaml
 
@@ -70,7 +75,25 @@ def read_scores(per_lead: object, method: str) -> Scores:
     return scores
 
 
-def read_run(directory: Path, split: str) -> Run:
+def run_labels(directories: list[Path]) -> list[str]:
+    paths = [Path(os.path.abspath(directory)).parts for directory in directories]
+    suffix_counts = Counter(parts[-length:] for parts in paths for length in range(1, len(parts) + 1))
+    repeated = Counter()
+    labels = []
+    for parts in paths:
+        for length in range(1, len(parts) + 1):
+            suffix = parts[-length:]
+            if suffix_counts[suffix] == 1:
+                break
+        label = Path(*suffix).as_posix()
+        if suffix_counts[suffix] > 1:
+            repeated[label] += 1
+            label = f"{label} ({repeated[label]})"
+        labels.append(label)
+    return labels
+
+
+def read_run(directory: Path, split: str, label: str | None = None) -> Run:
     try:
         metrics_path = directory / "metrics.json"
         metrics = as_mapping(json.loads(metrics_path.read_text(encoding="utf-8")), "metrics.json")
@@ -94,7 +117,7 @@ def read_run(directory: Path, split: str) -> Run:
                 settings[name] = metrics[key]
     except (OSError, ValueError, yaml.YAMLError) as exc:
         raise ValueError(f"{directory}: {exc}") from exc
-    return Run(directory.name, scores, settings)
+    return Run(directory.name if label is None else label, scores, settings)
 
 
 def comparison_series(runs: list[Run]) -> list[Series]:
@@ -183,6 +206,32 @@ def render_png(series: list[Series], thresholds: list[float], leads: list[int]) 
         plt.close(fig)
 
 
+def replace_outputs(paths: list[Path], outputs: list[bytes]) -> None:
+    with ExitStack() as cleanup, ExitStack() as rollback:
+        staged = []
+        for path, content in zip(paths, outputs, strict=True):
+            with NamedTemporaryFile(dir=path.parent, delete=False) as stream:
+                temp = Path(stream.name)
+                cleanup.callback(temp.unlink, missing_ok=True)
+                stream.write(content)
+            staged.append((path, temp))
+
+        # A replacement is atomic for one file. Keep earlier outputs recoverable
+        # until the final replacement succeeds.
+        for path, temp in staged[:-1]:
+            if path.exists() or path.is_symlink():
+                backup = Path(cleanup.enter_context(TemporaryDirectory(dir=path.parent))) / path.name
+                copy2(path, backup, follow_symlinks=False)
+                os.replace(temp, path)
+                rollback.callback(os.replace, backup, path)
+            else:
+                os.replace(temp, path)
+                rollback.callback(path.unlink, missing_ok=True)
+        path, temp = staged[-1]
+        os.replace(temp, path)
+        rollback.pop_all()
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("run_dirs", metavar="RUN_DIR", nargs="+", type=Path)
@@ -199,7 +248,8 @@ def main(argv: list[str] | None = None) -> None:
         for path in paths:
             if not args.overwrite and path.exists():
                 raise FileExistsError(path)
-        runs = [read_run(directory, args.split) for directory in args.run_dirs]
+        labels = run_labels(args.run_dirs)
+        runs = [read_run(directory, args.split, label) for directory, label in zip(args.run_dirs, labels, strict=True)]
         series = comparison_series(runs)
         pairs = {pair for item in series for pair in item.scores}
         if not pairs:
@@ -209,9 +259,12 @@ def main(argv: list[str] | None = None) -> None:
         outputs = [render_markdown(runs, args.split, series, thresholds, leads).encode("utf-8")]
         if args.out_png is not None:
             outputs.append(render_png(series, thresholds, leads))
-        for path, content in zip(paths, outputs, strict=True):
-            with path.open("wb" if args.overwrite else "xb") as stream:
-                stream.write(content)
+        if args.overwrite:
+            replace_outputs(paths, outputs)
+        else:
+            for path, content in zip(paths, outputs, strict=True):
+                with path.open("xb") as stream:
+                    stream.write(content)
     except FileExistsError as exc:
         parser.error(f"{exc.filename or exc} already exists; use --overwrite to replace it")
     except (ImportError, OSError, ValueError) as exc:

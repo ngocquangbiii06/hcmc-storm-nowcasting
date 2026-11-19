@@ -5,6 +5,8 @@ import sys
 import pytest
 import yaml
 
+from stormcast.ml import compare_runs
+
 
 def write_run(tmp_path, name, test, *, config=None, **metadata):
     run_dir = tmp_path / name
@@ -199,3 +201,44 @@ def test_writes_png_with_multiple_thresholds(tmp_path):
     assert result.returncode == 0, result.stderr
     assert md.is_file()
     assert png.read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
+
+
+def test_overwrite_keeps_outputs_when_png_cannot_be_written(tmp_path, monkeypatch):
+    run = write_run(tmp_path, "A", {"unet": {"+10min": {"csi@235K": 0.5}}})
+    md, png = tmp_path / "compare.md", tmp_path / "compare.png"
+    md.write_bytes(b"previous Markdown")
+    png.mkdir()  # A file cannot replace this directory.
+    monkeypatch.setattr(compare_runs, "render_png", lambda *args: b"new PNG")
+
+    with pytest.raises(SystemExit) as error:
+        compare_runs.main([str(run), "--out-md", str(md), "--out-png", str(png), "--overwrite"])
+
+    assert error.value.code == 2
+    assert md.read_bytes() == b"previous Markdown"
+    assert set(tmp_path.iterdir()) == {run, md, png}
+
+
+def test_same_name_runs_use_distinct_labels(tmp_path, monkeypatch):
+    axes = pytest.importorskip("matplotlib.axes")
+    legend = axes.Axes.legend
+    legend_labels = []
+
+    def collect_legend(ax, *args, **kwargs):
+        result = legend(ax, *args, **kwargs)
+        legend_labels.extend(label.get_text() for label in result.get_texts())
+        return result
+
+    monkeypatch.setattr(axes.Axes, "legend", collect_legend)
+    dirs = [tmp_path / "a", tmp_path / "b"]
+    for directory in dirs:
+        directory.mkdir()
+    scores = {"unet": {"+10min": {"csi@235K": 0.5}}}
+    a, b = [write_run(directory, "run", scores, seed=i) for i, directory in enumerate(dirs)]
+    md, png = tmp_path / "compare.md", tmp_path / "compare.png"
+
+    compare_runs.main([str(a), str(b), "--out-md", str(md), "--out-png", str(png)])
+
+    report = md.read_text(encoding="utf-8")
+    assert "| BT threshold (K) | Lead (min) | a/run | b/run |" in report
+    assert "| Setting | a/run | b/run |" in report
+    assert legend_labels == ["a/run", "b/run"]

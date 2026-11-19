@@ -34,6 +34,10 @@ COLD_K = 235.0
 def _band_stats(ds: xr.Dataset, cfg: MLConfig, run_dir: Path) -> tuple[np.ndarray, np.ndarray]:
     path = run_dir / "metrics.json"
     metrics = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+    if "bands" in metrics:
+        bands = [str(band) for band in ds["band"].values]
+        if bands != metrics["bands"]:
+            raise ValueError(f"Zarr bands do not match the run: {bands} (saved: {metrics['bands']})")
     return resolve_band_stats(ds, cfg, metrics)
 
 
@@ -111,7 +115,10 @@ def main(argv: list[str] | None = None) -> None:
         selected = test[pd.DatetimeIndex(times[test]) == t0]
         if not selected.size:
             parser.error(f"No valid test window for {args.time!r}. The full window must be present in the test split.")
-        mean, std = _band_stats(ds, m, args.run_dir)
+        try:
+            mean, std = _band_stats(ds, m, args.run_dir)
+        except ValueError as exc:
+            parser.error(str(exc))
 
     data = SatNowcastDataset(zarr_path, selected[:1], mean, std, m.input_steps, m.lead_steps, m.target_band)
     with data.ds as ds:
