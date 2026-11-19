@@ -133,6 +133,33 @@ curl "http://127.0.0.1:8100/v1/forecast.png?time=2025-08-14T06:00" -o forecast.p
 The JSON includes minimum brightness temperature in Kelvin and the cold-pixel fraction of the full grid for
 each configured threshold and lead, with the last input frame as the persistence baseline.
 
+### Measure serving latency
+
+Run the CPU benchmark from the repository root with the `ml` and `serve` extras installed.
+
+```bash
+python scripts/bench_serve.py --out serving-latency.json
+```
+
+The benchmark uses the default grid and U-Net configuration with synthetic brightness temperatures.
+It records warmed, in-process request latency, including Zarr reads, inference, and JSON or PNG response
+generation. The report includes individual timings and percentile summaries. Use `--threads` to set the
+PyTorch thread count and `--overwrite` to replace an existing report.
+
+`random-initialised weights, latency only; no skill claim`
+
+Measured on one machine (Windows 11, Intel i7-12800H, CPU only, PyTorch 2.14, 256x256 grid, 5 bands, 4 input
+and 6 lead steps, 20 measured requests after 3 warm-up requests per endpoint):
+
+| Threads | `/v1/forecast` p50 / p95 | `/v1/forecast.png` p50 / p95 |
+|---:|---:|---:|
+| 1 | 1.5-1.6 s / 1.7 s | 2.6-2.8 s / 3.1-3.2 s |
+| 4 | 0.48 s / 0.52 s | 1.4 s / 2.0 s |
+
+The 1-thread row spans two repeated runs; the 4-thread row is a single run. Timings move with machine load,
+so treat them as an order of magnitude. They measure inference and response generation only, with
+random-initialised weights, so they say nothing about forecast quality.
+
 ## Repository layout
 
 ```
