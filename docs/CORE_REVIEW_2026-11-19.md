@@ -14,6 +14,7 @@ Fixes have a regression test in `tests/test_core_fixes.py`.
 | 5 | P1 | Band statistics: a constant band gave `std = 0` (target differences became 3e38); an all-NaN band gave NaN statistics | all-NaN band raises; zero spread uses unit scale |
 | 7 | P1 | A failed re-download wrote an empty silver partition over frames already processed OK | earlier OK rows are kept unless the timestep was reprocessed OK |
 | 8 | P2 | Appending a day dropped the store's grid attributes | attributes carried into every append |
+| 9 | P2 | Segment selection missed a segment for a wide bounding box (only 6 points were sampled) | sample a 17x17 grid over the box; the Ho Chi Minh City result stays `[4, 5]` |
 | 10 | P2 | `pair_frames` failed when radar times were tz-aware and satellite times naive UTC | both normalised to UTC naive |
 | 11 | P2 | QC reported a whole day missing for tz-aware UTC timestamps | normalised before comparing |
 | 12 | P2 | Optical flow with `float16` input overflowed in `nanmean` | computed in float32 |
@@ -26,5 +27,4 @@ Fixes have a regression test in `tests/test_core_fixes.py`.
 |---|---|---|---|
 | 4 | P1 | The legacy `sat_to_radar` path can share frames/labels across a split boundary at midnight | The satellite nowcasting path (`ml/nowcast.py`) already keeps whole windows inside one split. The radar path needs radar data that this repository does not have, so it cannot be verified here |
 | 6 | P1 | Passing a validity mask changes how CSI/POD/FAR treat NaN/Inf forecasts | Radar path only (`ml/train.py`); same reason as above |
-| 9 | P2 | Segment selection can miss a segment for a very wide bounding box | The Ho Chi Minh City box selects `[4, 5]` (checked by a test and by the README command); wide boxes are not used |
 | 14 | P2 | Cleaning the SatPy temp directory after one day can delete another concurrent day's extracted files | Only matters when partitions run concurrently with the same config; use one worker per config or per-day temp directories if parallel partitions are introduced |

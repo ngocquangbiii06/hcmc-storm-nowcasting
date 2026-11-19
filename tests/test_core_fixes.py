@@ -200,3 +200,64 @@ def test_invalid_config_values_fail_fast_with_a_clear_message(tmp_path, section,
 
     with pytest.raises(ValueError, match=needle):
         load_config(_config_file(tmp_path, **{section: values}))
+
+
+def test_segment_selection_samples_the_whole_box_not_just_six_points():
+    from stormcast.geos import latlon_to_linecol, segment_of_line, segments_for_bbox
+
+    lat_min, lat_max, lon_min, lon_max = 31.4, 32.45, 85.0, 160.0
+    segments = set(segments_for_bbox(lat_min, lat_max, lon_min, lon_max))
+    for lat in np.linspace(lat_min, lat_max, 21):
+        for lon in np.linspace(lon_min, lon_max, 61):
+            assert segment_of_line(latlon_to_linecol(float(lat), float(lon))[0]) in segments, (lat, lon)
+
+
+def test_hcmc_segments_are_unchanged_by_denser_sampling():
+    from stormcast.config import GridConfig
+    from stormcast.geos import segments_for_bbox
+    from stormcast.grid import approx_bbox
+
+    assert segments_for_bbox(*approx_bbox(GridConfig())) == [4, 5]
+
+
+@pytest.mark.parametrize(
+    ("pred", "obs", "expected"),
+    [
+        ([40, 40], [40, 40], dict(csi=1.0, pod=1.0, far=0.0)),
+        ([0, 0], [40, 40], dict(csi=0.0, pod=0.0, far=np.nan)),
+        ([40, 40], [0, 0], dict(csi=0.0, pod=np.nan, far=1.0)),
+        ([0, 0], [0, 0], dict(csi=np.nan, pod=np.nan, far=np.nan)),
+        ([40, 0, 40, 0], [40, 40, 0, 0], dict(csi=1 / 3, pod=0.5, far=0.5)),
+    ],
+)
+def test_contingency_scores_match_hand_computed_tables(pred, obs, expected):
+    from stormcast.ml.metrics import Contingency
+
+    table = Contingency()
+    table.update(np.array(pred, dtype=float), np.array(obs, dtype=float), 35.0)
+    for name, want in expected.items():
+        got = getattr(table, name)
+        assert (np.isnan(got) and np.isnan(want)) or got == pytest.approx(want), name
+
+
+def test_contingency_accumulates_across_updates_and_ignores_invalid_pixels():
+    from stormcast.ml.metrics import Contingency
+
+    table = Contingency()
+    table.update(np.array([40.0, np.nan]), np.array([40.0, 40.0]), 35.0)
+    table.update(np.array([0.0, 40.0]), np.array([40.0, np.nan]), 35.0)
+    assert (table.hits, table.misses, table.false_alarms) == (1, 1, 0)
+    assert table.csi == pytest.approx(0.5)
+
+
+@pytest.mark.parametrize("window", [1, 3, 5])
+def test_fss_is_one_for_identical_fields_and_zero_for_disjoint_ones(window):
+    from stormcast.ml.metrics import fss
+
+    field = np.zeros((16, 16))
+    field[4:8, 4:8] = 50
+    other = np.zeros((16, 16))
+    other[12:15, 12:15] = 50
+    assert fss(field, field, 35.0, window) == pytest.approx(1.0)
+    assert fss(field, other, 35.0, 1) == pytest.approx(0.0)
+    assert np.isnan(fss(np.zeros((8, 8)), np.zeros((8, 8)), 35.0, window))

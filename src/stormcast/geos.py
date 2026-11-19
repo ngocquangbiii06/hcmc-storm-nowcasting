@@ -54,10 +54,15 @@ def segments_for_bbox(
     margin_lines: int = 10,
 ) -> list[int]:
     """Segments needed to cover a lat/lon box (plus a few lines of margin for resampling)."""
+    # The line number is not monotonic in longitude (the disk curves), so sample the whole box:
+    # a few corner and mid-edge points miss segments for wide boxes.
+    steps = 17
     lines = [
-        latlon_to_linecol(lat, lon, resolution)[0]
-        for lat in (lat_min, lat_max)
-        for lon in (lon_min, (lon_min + lon_max) / 2, lon_max)
+        latlon_to_linecol(
+            lat_min + (lat_max - lat_min) * i / (steps - 1), lon_min + (lon_max - lon_min) * j / (steps - 1), resolution
+        )[0]
+        for i in range(steps)
+        for j in range(steps)
     ]
     first = segment_of_line(min(lines) - margin_lines, resolution)
     last = segment_of_line(max(lines) + margin_lines, resolution)
