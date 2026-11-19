@@ -18,7 +18,7 @@ jobs:
           python-version: ${{ matrix.python }}
           cache: pip
       - name: Install
-        run: pip install -e ".[dev,radar,orchestration]"
+        run: pip install -e ".[dev,radar,orchestration,ml,serve]"
       - name: Lint
         run: ruff check .
       - name: Format check

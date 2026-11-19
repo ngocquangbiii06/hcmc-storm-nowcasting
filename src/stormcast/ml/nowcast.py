@@ -8,6 +8,9 @@ import torch
 import xarray as xr
 from torch.utils.data import Dataset
 
+from stormcast.config import MLConfig
+from stormcast.ml.dataset import band_stats
+
 FRAME_STEP = pd.Timedelta(minutes=10)
 
 
@@ -28,6 +31,23 @@ def window_indices(times: np.ndarray, start: str, end: str, input_steps: int, le
         and all(t0 + k * FRAME_STEP in available for k in offsets)
     ]
     return np.asarray(keep, dtype=int)
+
+
+def resolve_band_stats(ds: xr.Dataset, cfg: MLConfig, metrics: dict) -> tuple[np.ndarray, np.ndarray]:
+    """Use saved band statistics or reproduce them from the training windows."""
+    if "band_mean" in metrics and "band_std" in metrics:
+        return np.asarray(metrics["band_mean"]), np.asarray(metrics["band_std"])
+    train = window_indices(ds["time"].values, *cfg.split["train"], cfg.input_steps, cfg.lead_steps)
+    if not train.size:
+        raise ValueError("Cannot recompute band statistics without valid training windows")
+    return band_stats(ds, train, seed=cfg.seed)
+
+
+def normalize_inputs(inputs: np.ndarray, mean: np.ndarray, std: np.ndarray, band: int) -> dict[str, torch.Tensor]:
+    """Prepare the stacked frames and residual reference from float32 inputs."""
+    x = np.nan_to_num((inputs - mean) / std, nan=0.0).reshape(-1, *inputs.shape[-2:])
+    last_norm = np.nan_to_num((inputs[-1, band] - mean[band]) / std[band], nan=0.0)
+    return {"x": torch.from_numpy(x), "last_norm": torch.from_numpy(last_norm)}
 
 
 class SatNowcastDataset(Dataset):
@@ -68,12 +88,10 @@ class SatNowcastDataset(Dataset):
         raw = self.bt[idx] if self.bt is not None else self.ds["bt"].isel(time=idx).values
         bt = raw.astype("float32")  # (in + lead, band, y, x)
         inputs, b = bt[: self.input_steps], self.band
-        x = np.nan_to_num((inputs - self.mean) / self.std, nan=0.0).reshape(-1, *bt.shape[-2:])
         target = bt[self.input_steps :, b]
         m, s = self.mean[b], self.std[b]
         return {
-            "x": torch.from_numpy(x),
-            "last_norm": torch.from_numpy(np.nan_to_num((inputs[-1, b] - m) / s, nan=0.0)),
+            **normalize_inputs(inputs, self.mean, self.std, b),
             "y_norm": torch.from_numpy(np.nan_to_num((target - m) / s, nan=0.0)),
             "valid": torch.from_numpy(np.isfinite(target)),
             "target": torch.from_numpy(target),

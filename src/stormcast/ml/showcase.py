@@ -23,9 +23,8 @@ from matplotlib.figure import Figure
 
 from stormcast.config import MLConfig, load_config
 from stormcast.ml.baselines import optical_flow_forecast, persistence
-from stormcast.ml.dataset import band_stats
 from stormcast.ml.metrics import Contingency
-from stormcast.ml.nowcast import FRAME_STEP, SatNowcastDataset, window_indices
+from stormcast.ml.nowcast import FRAME_STEP, SatNowcastDataset, resolve_band_stats, window_indices
 from stormcast.ml.train_nowcast import forward
 from stormcast.ml.unet import UNet
 
@@ -34,14 +33,8 @@ COLD_K = 235.0
 
 def _band_stats(ds: xr.Dataset, cfg: MLConfig, run_dir: Path) -> tuple[np.ndarray, np.ndarray]:
     path = run_dir / "metrics.json"
-    if path.is_file():
-        metrics = json.loads(path.read_text(encoding="utf-8"))
-        if "band_mean" in metrics and "band_std" in metrics:
-            return np.asarray(metrics["band_mean"]), np.asarray(metrics["band_std"])
-    train = window_indices(ds["time"].values, *cfg.split["train"], cfg.input_steps, cfg.lead_steps)
-    if not train.size:
-        raise ValueError("Cannot recompute band statistics without valid training windows")
-    return band_stats(ds, train, seed=cfg.seed)
+    metrics = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+    return resolve_band_stats(ds, cfg, metrics)
 
 
 def _render(out: Path, t0: pd.Timestamp, fields: dict[str, np.ndarray], valid: np.ndarray) -> None:

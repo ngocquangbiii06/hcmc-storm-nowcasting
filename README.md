@@ -116,6 +116,23 @@ Radar branch (when data is available): `stormcast radar-index --archive radar.zi
 
 All settings (grid, bands, tolerances, QC thresholds, splits, model) live in [configs/default.yaml](configs/default.yaml).
 
+## Serve a forecast
+
+Use the repository owner's trained nowcasting run directory (`best.pt` and, if available, `metrics.json`),
+its matching training config, and the local satellite Zarr referenced by that config. Install the `ml` and
+`serve` extras with `pip install -e ".[ml,serve]"`. The server listens on `127.0.0.1:8100` by default.
+
+```bash
+python -m stormcast.serve --config configs/default.yaml --run-dir runs/nowcast-YYYYMMDD-HHMMSS
+curl "http://127.0.0.1:8100/v1/runs/info"
+curl "http://127.0.0.1:8100/v1/forecast?time=2025-08-14T06:00"
+curl "http://127.0.0.1:8100/v1/forecast.png?time=2025-08-14T06:00" -o forecast.png
+```
+
+`time` is the nominal UTC time of the last input frame. Every input and lead timestamp must exist in the Zarr.
+The JSON includes minimum brightness temperature in Kelvin and the cold-pixel fraction of the full grid for
+each configured threshold and lead, with the last input frame as the persistence baseline.
+
 ## Repository layout
 
 ```
