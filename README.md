@@ -77,6 +77,12 @@ The U-Net beats optical flow at every lead time, and the margin grows with lead 
 network learns. Trained 30 epochs on a Kaggle T4 (~82 s/epoch); one month of wet-season data, so treat the
 numbers as a proof of concept.
 
+Generate a Markdown CSI table for the README with the saved Kaggle run directories.
+```bash
+python -m stormcast.ml.compare_runs runs/A runs/B runs/C --out-md compare.md --out-png compare.png
+```
+The command uses the test split by default and requires `--overwrite` to replace existing outputs.
+
 ## Quickstart
 
 ```bash
