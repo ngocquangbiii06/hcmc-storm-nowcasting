@@ -158,6 +158,48 @@ def _build(cls, raw: dict | None):
     return cls(**kwargs)
 
 
+def validate_config(cfg: Config) -> Config:
+    """Reject values that cannot work, with the key name, instead of failing deep inside a run."""
+    import pandas as pd
+
+    problems: list[str] = []
+
+    def need(ok: bool, message: str) -> None:
+        if not ok:
+            problems.append(message)
+
+    try:
+        start, end = pd.Timestamp(cfg.period.start), pd.Timestamp(cfg.period.end)
+        need(start <= end, f"period: start {cfg.period.start} is after end {cfg.period.end}")
+    except (ValueError, TypeError):
+        need(False, f"period: start/end must be dates, got {cfg.period.start!r} / {cfg.period.end!r}")
+    need(cfg.grid.size > 0, f"grid.size must be positive, got {cfg.grid.size}")
+    need(cfg.grid.resolution_m > 0, f"grid.resolution_m must be positive, got {cfg.grid.resolution_m}")
+    need(
+        0 <= cfg.quality.max_nan_fraction <= 1,
+        f"quality.max_nan_fraction must be in [0, 1], got {cfg.quality.max_nan_fraction}",
+    )
+    for name in ("bt_range_k", "dbz_range"):
+        low, high = getattr(cfg.quality, name)
+        need(low < high, f"quality.{name} must be (low, high) with low < high, got {(low, high)}")
+    need(cfg.processing.workers >= 1, f"processing.workers must be at least 1, got {cfg.processing.workers}")
+    need(
+        cfg.align.tolerance_minutes >= 0,
+        f"align.tolerance_minutes must not be negative, got {cfg.align.tolerance_minutes}",
+    )
+    need(len(cfg.himawari.bands) > 0, "himawari.bands must list at least one band")
+    for name in ("input_steps", "lead_steps", "batch_size", "epochs"):
+        need(getattr(cfg.ml, name) >= 1, f"ml.{name} must be at least 1, got {getattr(cfg.ml, name)}")
+    need(cfg.ml.lr > 0, f"ml.lr must be positive, got {cfg.ml.lr}")
+    need(
+        cfg.ml.target_band in cfg.himawari.bands,
+        f"ml.target_band {cfg.ml.target_band!r} is not in himawari.bands {list(cfg.himawari.bands)}",
+    )
+    if problems:
+        raise ValueError("Invalid configuration: " + "; ".join(problems))
+    return cfg
+
+
 def load_config(path: str | Path = "configs/default.yaml") -> Config:
     with open(path, encoding="utf-8") as fh:
         raw = yaml.safe_load(fh) or {}
@@ -165,14 +207,16 @@ def load_config(path: str | Path = "configs/default.yaml") -> Config:
     unknown = set(raw) - set(sections)
     if unknown:
         raise ValueError(f"Unknown config sections: {sorted(unknown)}")
-    return Config(
-        period=_build(PeriodConfig, raw.get("period")),
-        grid=_build(GridConfig, raw.get("grid")),
-        paths=_build(PathsConfig, raw.get("paths")),
-        himawari=_build(HimawariConfig, raw.get("himawari")),
-        radar=_build(RadarConfig, raw.get("radar")),
-        align=_build(AlignConfig, raw.get("align")),
-        quality=_build(QualityConfig, raw.get("quality")),
-        processing=_build(ProcessingConfig, raw.get("processing")),
-        ml=_build(MLConfig, raw.get("ml")),
+    return validate_config(
+        Config(
+            period=_build(PeriodConfig, raw.get("period")),
+            grid=_build(GridConfig, raw.get("grid")),
+            paths=_build(PathsConfig, raw.get("paths")),
+            himawari=_build(HimawariConfig, raw.get("himawari")),
+            radar=_build(RadarConfig, raw.get("radar")),
+            align=_build(AlignConfig, raw.get("align")),
+            quality=_build(QualityConfig, raw.get("quality")),
+            processing=_build(ProcessingConfig, raw.get("processing")),
+            ml=_build(MLConfig, raw.get("ml")),
+        )
     )

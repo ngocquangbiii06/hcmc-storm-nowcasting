@@ -159,3 +159,44 @@ def test_appended_store_keeps_its_grid_attributes(offline_config, tmp_path):
     out = build_dataset.build_sat_zarr(cfg, frames, tmp_path / "sat.zarr")
     attrs = xr.open_zarr(out).attrs
     assert {"title", "grid_projection", "grid_resolution_m", "row_order"} <= set(attrs)
+
+
+def _config_file(tmp_path, **sections):
+    import yaml
+
+    path = tmp_path / "config.yaml"
+    path.write_text(yaml.safe_dump(sections), encoding="utf-8")
+    return path
+
+
+def test_default_config_is_valid():
+    from stormcast.config import load_config
+
+    assert load_config("configs/default.yaml").ml.input_steps >= 1
+
+
+@pytest.mark.parametrize(
+    ("section", "values", "needle"),
+    [
+        ("period", {"start": "2025-08-10", "end": "2025-08-01"}, "period"),
+        ("period", {"start": "not-a-date"}, "period"),
+        ("grid", {"size": 0}, "grid.size"),
+        ("grid", {"resolution_m": -1}, "grid.resolution_m"),
+        ("quality", {"max_nan_fraction": 1.5}, "max_nan_fraction"),
+        ("quality", {"bt_range_k": [340, 170]}, "bt_range_k"),
+        ("processing", {"workers": 0}, "workers"),
+        ("align", {"tolerance_minutes": -1}, "tolerance_minutes"),
+        ("himawari", {"bands": []}, "himawari.bands"),
+        ("ml", {"input_steps": 0}, "input_steps"),
+        ("ml", {"lead_steps": 0}, "lead_steps"),
+        ("ml", {"batch_size": 0}, "batch_size"),
+        ("ml", {"lr": 0}, "lr"),
+        ("ml", {"epochs": 0}, "epochs"),
+        ("ml", {"target_band": "B99"}, "target_band"),
+    ],
+)
+def test_invalid_config_values_fail_fast_with_a_clear_message(tmp_path, section, values, needle):
+    from stormcast.config import load_config
+
+    with pytest.raises(ValueError, match=needle):
+        load_config(_config_file(tmp_path, **{section: values}))
