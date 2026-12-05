@@ -1,16 +1,40 @@
+<div align="center">
+
 # HCMC Storm Nowcasting
 
-**An end-to-end data pipeline and deep-learning nowcasting model for convective clouds over Ho Chi Minh City, built from raw Himawari-9 geostationary satellite data.**
+**An end-to-end pipeline and U-Net that forecasts the next 60 minutes of cloud-top temperature over Ho Chi Minh City from raw Himawari-9 satellite data.**
 
-Full-disk Himawari-9 files are pulled from the NOAA open-data bucket on AWS, cut down to the few segments that cover southern Vietnam, calibrated to brightness temperature, regridded onto a 256×256 km grid centred on the Nha Be weather radar, quality-checked and published as a chunked Zarr dataset. A U-Net then forecasts the next 60 minutes of cloud-top temperature, and its skill at predicting deep-convective (cold) cloud is compared against persistence and optical-flow extrapolation.
+Raw geostationary satellite files go in; a quality-checked, analysis-ready dataset and a short-term storm-cloud forecast come out, scored against simple baselines on days the model never saw.
 
-The pipeline also contains a radar branch (raw radar volumes → CAPPI with Py-ART, paired with the satellite frames), which is tested on synthetic volumes and ready for when radar data is available.
+**Python · PyTorch · SatPy · xarray · Zarr · Dagster · Docker**
 
-> Status: August 2025 fully processed (4,393 frames, 100% QC pass) and a U-Net trained and evaluated against two baselines; see [Results](#results).
+[See it](#see-it-in-action) · [Design](#system-design) · [Results](#results) · [Limitations](#limitations) · [Run it](#quickstart)
 
----
+</div>
 
-## Architecture
+## From raw satellite files to a 60-minute storm-cloud forecast
+
+Afternoon thunderstorms over Ho Chi Minh City form and move within an hour, and a full-disk Himawari-9 scan is hundreds of gigabytes a month of files in a format few tools read directly. Turning that into something a model can learn from needs careful navigation, calibration, time alignment and quality control.
+
+The pipeline pulls only the segments that cover southern Vietnam from the NOAA open-data bucket on AWS, calibrates them to brightness temperature, regrids them onto a 256x256 km grid centred on the Nha Be weather radar, checks every frame and publishes a chunked Zarr dataset. A U-Net then forecasts the next 60 minutes, and its skill at predicting cold (deep-convective) cloud is compared against persistence and optical-flow extrapolation on held-out days.
+
+The pipeline also contains a radar branch (raw radar volumes to CAPPI with Py-ART, paired with the satellite frames), tested on synthetic volumes and ready for when radar data is available.
+
+> Status: proof of concept on one rainy-season month. August 2025 fully processed (4,393 frames, 100% QC pass) and a U-Net trained and evaluated against two baselines on 5 held-out days; see [Results](#results).
+
+## See it in action
+
+<table>
+  <tr><th>Himawari-9 B13 and B08 brightness temperature, 2025-08-01 08:00 UTC, over southern Vietnam</th></tr>
+  <tr>
+    <td><img src="reports/smoke_himawari_20250801_0800.png" width="720" alt="Two panels of regridded Himawari-9 data centred on the Nha Be radar (red cross): band 13 infrared window brightness temperature showing cloud structure and band 8 water-vapour brightness temperature, with the real observation time 08:03:52 UTC in the title" /></td>
+  </tr>
+</table>
+
+<p align="center"><sub>Real output of the ingest and regrid steps for one timestep of public NOAA Himawari-9 data (a pipeline smoke test, not a forecast).
+<a href="docs/assets/app/README.md">Provenance of this figure</a>.</sub></p>
+
+## System design
 
 ```mermaid
 flowchart LR
@@ -37,6 +61,8 @@ flowchart LR
 ```
 
 Orchestrated as daily-partitioned **Dagster** assets; the same steps run from a plain CLI and from Kaggle/Colab notebooks (the heavy download runs next to the data, only the regridded output comes back).
+
+Ingest, processing and modelling are separate layers (bronze, silver, gold): each step writes its own output and can be re-run independently, and the forecasting model reads only the gold Zarr.
 
 ## Engineering highlights
 
